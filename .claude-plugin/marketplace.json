@@ -1,0 +1,13 @@
+{
+  "name": "imreallydoc",
+  "owner": { "name": "Julian Phillips" },
+  "description": "Holdshort, a safety layer for AI coding agents.",
+  "plugins": [
+    {
+      "name": "holdshort",
+      "source": "./",
+      "description": "Checks every shell command, file change and web fetch before it runs. Needs Python 3.11 or newer.",
+      "category": "security"
+    }
+  ]
+}
