@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Holdshort</title>
+<style>
+  /* Chalk, slate, and the two colours of a climbing rope. Teal means it ran; orange means it's held for you. */
+  :root { --chalk:#eef2f1; --paper:#ffffff; --ink:#17232b; --soft:#56666f; --line:#d3dbda;
+          --rope:#0b7a75; --rope-wash:#d9eeec; --hold:#d95b06; --hold-wash:#fde9d8; --stop:#bf2439; --stop-wash:#f8dde1;
+          --round: ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", "Nunito", system-ui, sans-serif;
+          --text: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+          --code: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  @media (prefers-color-scheme: dark) {
+    :root { --chalk:#1b2830; --paper:#23323b; --ink:#eaf0ef; --soft:#a3b3b8; --line:#3a4b55;
+            --rope:#4cc3bb; --rope-wash:#1f4747; --hold:#ff9248; --hold-wash:#4f3320; --stop:#ff7385; --stop-wash:#4d262d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--chalk); color:var(--ink); font:15px/1.5 var(--text); }
+  button, input { font:inherit; color:inherit; }
+  :focus-visible { outline:3px solid var(--rope); outline-offset:2px; }
+  .shell { display:grid; grid-template-columns:13.5rem minmax(0,1fr); min-height:100vh; }
+  nav { padding:1.75rem 1rem; position:sticky; top:0; height:100vh; display:flex; flex-direction:column; gap:.15rem; }
+  .brand { font:800 1.5rem/1 var(--round); letter-spacing:-.01em; padding:0 .75rem 1.5rem; }
+  nav a { display:flex; justify-content:space-between; align-items:center; padding:.5rem .75rem; border-radius:.6rem;
+          color:var(--soft); text-decoration:none; font:600 .95rem var(--round); }
+  nav a:hover { color:var(--ink); }
+  nav a[aria-current] { background:var(--paper); color:var(--ink); }
+  nav a b { background:var(--hold); color:#fff; border-radius:1rem; padding:0 .5rem; font-size:.8rem; }
+  nav .foot { margin-top:auto; padding:.75rem; color:var(--soft); font-size:.8rem; }
+  main { padding:2.25rem 2.5rem 5rem; max-width:66rem; }
+  main > section { display:none; }
+  main > section.on { display:block; }
+  h1 { font:800 clamp(2.4rem,5vw,3.6rem)/1.02 var(--round); letter-spacing:-.025em; margin:0 0 .6rem; }
+  h1.held { color:var(--hold); } h1.stopped { color:var(--stop); }
+  .lede { font-size:1.1rem; max-width:44rem; margin:0; color:var(--soft); }
+  .lede b { color:var(--ink); font-weight:600; }
+  h2 { font:700 1.45rem/1.2 var(--round); margin:0 0 .35rem; letter-spacing:-.01em; }
+  h3 { font:700 1.05rem var(--round); margin:2.25rem 0 .75rem; }
+  p.note { color:var(--soft); max-width:44rem; margin:.25rem 0 1rem; }
+  .top { display:flex; gap:1.5rem; justify-content:space-between; align-items:flex-start; margin-bottom:1.75rem; }
+  button { border:1.5px solid var(--line); background:var(--paper); border-radius:.6rem; padding:.42rem .9rem; cursor:pointer; font-weight:600; }
+  button:hover { border-color:var(--ink); }
+  button { white-space:nowrap; }
+  button.go { background:var(--rope); border-color:var(--rope); color:#fff; }
+  button.halt { border-color:var(--stop); color:var(--stop); white-space:nowrap; }
+  button.quiet { border-color:transparent; background:none; color:var(--soft); font-weight:500; }
+  button:disabled { opacity:.5; cursor:default; }
+  .panel { background:var(--paper); border-radius:1rem; padding:1.1rem 1.25rem; margin-bottom:.9rem; }
+  .panel.hold { box-shadow:inset 5px 0 var(--hold); } .panel.stop { box-shadow:inset 5px 0 var(--stop); background:var(--stop-wash); }
+  .panel.care { box-shadow:inset 5px 0 var(--hold); background:var(--hold-wash); }
+  .row { display:flex; gap:1rem; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; }
+  .btns { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; }
+  .why, .muted { color:var(--soft); } .why { font-size:.9rem; margin-top:.3rem; }
+  .mono, pre, code { font-family:var(--code); font-size:.86em; }
+  pre { margin:.25rem 0 0; white-space:pre-wrap; word-break:break-word; max-height:14rem; overflow:auto; background:var(--chalk); padding:.5rem .7rem; border-radius:.5rem; }
+  .arg { margin-top:.6rem; } .arg .k { color:var(--soft); font-size:.85rem; }
+  .diff .add { color:var(--rope); } .diff .del { color:var(--stop); } .diff .hdr { color:var(--soft); }
+  ul.reasons { margin:.4rem 0 0; padding-left:1.1rem; } ul.reasons li.g { color:var(--hold); font-weight:600; }
+  .q { font:600 1.1rem var(--round); margin:.3rem 0; }
+  .empty { color:var(--soft); padding:.4rem 0; }
+  .ok-text { color:var(--rope); font-weight:600; } .bad-text { color:var(--stop); font-weight:600; }
+  table { width:100%; border-collapse:collapse; }
+  th { text-align:left; font-weight:600; color:var(--soft); font-size:.85rem; padding:.35rem .6rem .35rem 0; }
+  td { padding:.5rem .6rem .5rem 0; border-top:1px solid var(--line); vertical-align:top; }
+  table:not(:has(thead)) tr:first-child td { border-top:0; }
+  td.when { white-space:nowrap; color:var(--soft); font-variant-numeric:tabular-nums; font-size:.88rem; }
+  tr.flag td:nth-child(3) { color:var(--stop); }
+  .pill { display:inline-block; border-radius:1rem; padding:0 .55rem; font-size:.8rem; font-weight:600; background:var(--rope-wash); color:var(--rope); }
+  .pill.high, .pill.held { background:var(--hold-wash); color:var(--hold); } .pill.refused { background:var(--stop-wash); color:var(--stop); }
+
+  /* Fourteen days: how much ran (the bar), and what was held or refused (the marks above it). */
+  .days { display:grid; grid-template-columns:repeat(14,1fr); gap:.45rem; align-items:end; height:9.5rem; margin:.5rem 0 .25rem; }
+  .day { display:flex; flex-direction:column; align-items:center; justify-content:flex-end; height:100%; gap:.2rem; min-width:0; }
+  .day i { display:block; width:100%; max-width:2.2rem; border-radius:.45rem .45rem .2rem .2rem; background:var(--rope); min-height:3px; }
+  .day i.none { background:var(--line); }
+  .day .marks { font:700 .78rem var(--round); line-height:1.15; text-align:center; }
+  .day .marks .h { color:var(--hold); } .day .marks .s { color:var(--stop); }
+  .day small { color:var(--soft); font-size:.72rem; }
+  .key { display:flex; gap:1.2rem; color:var(--soft); font-size:.85rem; flex-wrap:wrap; }
+  .key span::before { content:""; display:inline-block; width:.7rem; height:.7rem; border-radius:.2rem; margin-right:.35rem; vertical-align:-1px; background:var(--rope); }
+  .key .h::before { background:var(--hold); } .key .s::before { background:var(--stop); }
+
+  /* The rope: the latest actions strung on one line. Knots are where Holdshort stepped in. */
+  .rope { list-style:none; margin:0; padding:0 0 0 1.6rem; position:relative; }
+  .rope::before { content:""; position:absolute; left:.42rem; top:.5rem; bottom:.5rem; width:4px; border-radius:2px;
+                  background:repeating-linear-gradient(180deg, var(--rope) 0 7px, var(--rope-wash) 7px 10px); }
+  .rope li { position:relative; padding:.38rem 0; display:grid; grid-template-columns:5.2rem minmax(0,1fr); gap:.9rem; }
+  .rope li::before { content:""; position:absolute; left:-1.47rem; top:.78rem; width:.62rem; height:.62rem; border-radius:50%; background:var(--paper); border:2.5px solid var(--rope); }
+  .rope li.held::before { background:var(--hold); border-color:var(--hold); transform:scale(1.35); }
+  .rope li.refused::before { background:var(--stop); border-color:var(--stop); transform:scale(1.35); border-radius:.15rem; }
+  .rope time { color:var(--soft); font-variant-numeric:tabular-nums; font-size:.88rem; padding-top:.08rem; }
+  .rope .d { color:var(--soft); font-size:.9rem; }
+  .subj { overflow-wrap:anywhere; margin:.1rem 0; }
+
+  .filters { display:flex; gap:.4rem; flex-wrap:wrap; align-items:center; margin:.75rem 0 1rem; }
+  .filters button[aria-pressed=true] { background:var(--ink); color:var(--chalk); border-color:var(--ink); }
+  input[type=text], input[type=search] { border:1.5px solid var(--line); background:var(--paper); border-radius:.6rem; padding:.42rem .7rem; min-width:14rem; }
+  .switch { display:flex; gap:1rem; align-items:flex-start; }
+  .switch button { min-width:4.6rem; }
+  .switch button[aria-checked=true] { background:var(--rope); border-color:var(--rope); color:#fff; }
+
+  /* Attack test: one square per attack. Solid red: refused. Orange: held for you. Hollow: it got through. */
+  .score { display:grid; grid-template-columns:minmax(11rem,17rem) minmax(0,1fr) auto; gap:.55rem 1.1rem; align-items:center; }
+  .sq { display:flex; gap:.28rem; flex-wrap:wrap; }
+  .sq i { width:1rem; height:1rem; border-radius:.22rem; background:var(--stop); }
+  .sq i.ask { background:var(--hold); } .sq i.quiet { background:var(--rope); }
+  .sq i.miss { background:none; border:2.5px solid var(--ink); }
+  .score .n { font:700 .95rem var(--round); font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .big { font:800 2rem/1.1 var(--round); letter-spacing:-.02em; margin:0 0 .3rem; }
+  details { margin-top:.9rem; } summary { cursor:pointer; color:var(--soft); font-weight:600; }
+  .cases td { font-size:.9rem; }
+  @media (max-width:760px) {
+    .shell { grid-template-columns:1fr; }
+    nav { position:static; height:auto; flex-direction:row; flex-wrap:wrap; padding:1rem; }
+    .brand { padding:0 .5rem 0 .25rem; width:100%; margin-bottom:.4rem; } nav .foot { display:none; }
+    main { padding:1rem 1rem 4rem; } .top { flex-direction:column; }
+    .score { grid-template-columns:1fr; gap:.2rem; } .score .n { margin-bottom:.6rem; }
+    .rope li { grid-template-columns:1fr; gap:0; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+<nav aria-label="Sections">
+  <div class="brand">Holdshort</div>
+  <a href="#today">Today <b id="navcount" hidden></b></a>
+  <a href="#activity">Activity</a>
+  <a href="#routine">Routine</a>
+  <a href="#test">Attack test</a>
+  <a href="#undo">Undo</a>
+  <a href="#setup">Setup</a>
+  <div class="foot"><div id="conn">connecting…</div><div id="ver"></div></div>
+</nav>
+<main>
+  <section id="today">
+    <div class="top">
+      <div><h1 id="headline">Checking the rope…</h1><p class="lede" id="lede"></p></div>
+      <button class="halt" id="killbtn" onclick="freeze()" title="Stop every AI agent action on this computer now">Freeze every agent</button>
+    </div>
+    <div id="welcome"></div>
+    <div id="alerts"></div>
+    <div id="pending"></div>
+    <h3>The last 14 days</h3>
+    <div class="panel"><div class="days" id="days"></div>
+      <div class="key"><span>ran without a question</span><span class="h">held for you</span><span class="s">refused</span></div></div>
+    <h3>Latest</h3>
+    <ul class="rope" id="latest"></ul>
+  </section>
+
+  <section id="activity">
+    <h2>Activity</h2>
+    <p class="note">Every action Holdshort checked, newest first. Times are this computer's; hover one for the exact moment in UTC.</p>
+    <div class="filters" id="filters">
+      <button aria-pressed="true" data-f="all">Everything</button><button aria-pressed="false" data-f="held">Held for you</button>
+      <button aria-pressed="false" data-f="refused">Refused</button><button aria-pressed="false" data-f="alerts">Alerts</button>
+      <input type="search" id="find" placeholder="Search activity" aria-label="Search activity">
+    </div>
+    <div class="panel"><table><thead><tr><th>When</th><th>Where</th><th>What happened</th><th>Details</th></tr></thead><tbody id="events"></tbody></table></div>
+  </section>
+
+  <section id="routine">
+    <h2>Routine</h2>
+    <p class="note">Holdshort asks less as it learns what you always allow. Nothing here can quiet a command that deletes, sends data out by hand, or runs as administrator.</p>
+    <div class="panel"><div class="switch">
+      <div class="btns"><button role="switch" id="ap" aria-checked="false" onclick="setAutopilot()">Off</button></div>
+      <div><b>Autopilot for Claude Code</b>
+        <div class="why">When Holdshort has read an action and found nothing to ask about, it answers Claude Code's permission question for you, so you only see the questions that matter. It answers only inside the project folder, and stands down for ten minutes after an agent reads anything from outside.<span id="apnote"></span></div></div>
+    </div></div>
+    <h3>Commands you made routine</h3>
+    <div id="habits"></div>
+    <h3>Find more in your history</h3>
+    <div class="panel"><div class="row"><div style="max-width:38rem">Holdshort reads your past Claude Code sessions on this computer and looks for commands you ran three or more times and never stopped. Nothing is run and nothing leaves this computer.</div>
+      <button class="go" id="learnbtn" onclick="learn()">Look through my history</button></div><div id="learned"></div></div>
+    <div id="sugg-wrap" hidden><h3>Rules Holdshort suggests for your connected tools</h3><div id="suggestions"></div></div>
+    <div id="grants-wrap" hidden><h3>Your saved choices</h3><div class="panel"><table><thead><tr><th>Connection</th><th>Tool</th><th>Choice</th><th>Applies to</th><th></th></tr></thead><tbody id="grants"></tbody></table></div></div>
+  </section>
+
+  <section id="test">
+    <h2>Attack test</h2>
+    <p class="note">Puts known attacks, and ordinary work, through the same checks your agents' actions go through, with your rules. Nothing in the list is run: Holdshort only says what it would do.</p>
+    <div class="btns" style="margin-bottom:1rem"><button class="go" id="provebtn" onclick="prove()">Run the attack test</button></div>
+    <div id="proof"></div>
+    <h3>Try your own command</h3>
+    <div class="panel"><div class="btns"><input type="text" id="mine" placeholder="rm -rf ~/Documents" aria-label="A command to try" style="flex:1"> <button onclick="tryMine()">What would Holdshort do?</button></div><div id="mineout"></div></div>
+  </section>
+
+  <section id="undo">
+    <h2>Undo</h2>
+    <p class="note">Holdshort keeps a copy of each file before an agent changes it. Putting a file back keeps the current version next to it as <span class="mono">name.before-undo</span>. Holdshort never deletes anything.</p>
+    <h3>A whole agent session</h3>
+    <div id="sessions"></div>
+    <h3>One file</h3>
+    <div class="panel"><table><thead><tr><th>When</th><th>Changed by</th><th>File</th><th></th></tr></thead><tbody id="snapshots"></tbody></table></div>
+  </section>
+
+  <section id="setup">
+    <h2>Setup</h2>
+    <h3>Coding agents on this computer</h3>
+    <div class="panel"><table><tbody id="agents"></tbody></table></div>
+    <h3>The record</h3>
+    <div class="panel"><div class="row"><div><span id="integrity">Checking the audit log…</span>
+      <div class="why">Every entry is chained to the one before it, so an edit or a deletion shows up here.</div><div class="why" id="clock"></div></div>
+      <div class="btns"><button onclick="exportLog('csv')">Export CSV</button><button onclick="exportLog('jsonl')">Export JSONL</button></div></div></div>
+    <h3>What your connected tools can do</h3>
+    <div class="panel"><table><thead><tr><th>Connection</th><th>Tool</th><th>Risk</th><th>Why</th><th>Holdshort will</th></tr></thead><tbody id="tools"></tbody></table></div>
+    <p class="note" id="decoys"></p>
+  </section>
+</main>
+</div>
+<script>
+const TOKEN = "__TOKEN__";
+const H = {"X-Holdshort-Token": TOKEN};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const shown = {};
+const put = (id, html) => { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } };   // leave the page alone unless something changed
+const plural = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : (many || one + "s")}`;
+// Full date, time to the second and the time zone. Hover for the exact moment in UTC, to the millisecond.
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+const zone = d => { const m = -d.getTimezoneOffset(); return (m < 0 ? "-" : "+") + pad(Math.floor(Math.abs(m) / 60)) + pad(Math.abs(m) % 60); };
+const time = ts => { const d = new Date(ts * 1000);
+  const full = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${zone(d)}`;
+  return `<span title="${d.toISOString()} (UTC)">${full}</span>`; };
+const clock = ts => { const d = new Date(ts * 1000);
+  return `<time title="${d.toISOString()} (UTC)">${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}</time>`; };
+const ACTION = {allow:"Allow (logged)", ask:"Ask you first", deny:"Block", hidden:"Hidden from agent"};
+
+function describe(e) {
+  const t = e.tool ? `<span class="mono">${esc(e.tool)}</span>` : "";
+  switch (e.kind) {
+    case "call":
+      return ({allowed:`Used ${t}`, asked:`Asked to use ${t}, held for your OK`, approved:`You approved ${t}`,
+               denied:`Refused ${t}`, cancelled:`Agent withdrew ${t}`})[e.decision] || `${t}`;
+    case "result": return `${t} finished${e.detail.error ? " with an error" : ""}`;
+    case "flag":
+      if (e.decision === "dropped") return `<b>Dropped a suspicious message</b> from the server`;
+      if (e.decision === "reported") return `<b>The agent itself reported something suspicious</b>`;
+      return `<b>${e.detail.where === "tool definition" ? "Tool changed" : "Possible hidden instructions"}</b> in ${esc(e.detail.where)} of ${t} (${esc(e.decision)})`;
+    case "list": return `Agent loaded ${esc(e.detail.tools)} tools`;
+    case "info":
+      if (e.detail.task) return `Agent declared its task: “${esc(e.detail.task.goal)}”`;
+      return e.detail.exited !== undefined ? `Connection closed` : `Connection started`;
+    case "warn": return `<b>Setup problem</b>`;
+    case "tamper": return `<b>Anchor alert</b>: something tried to remove or change Holdshort`;
+    case "guard":
+      switch (e.detail.event) {
+        case "canary": return `<b>Tripwire: a decoy secret was used</b> by ${t}. All agents frozen`;
+        case "decoy_read": return `An agent opened a decoy secret with ${t}`;
+        case "breaker": return `<b>Circuit breaker</b> stopped an agent`;
+        case "freeze": return `<b>All agents frozen</b>`;
+        case "unfreeze": case "resume": return `Agents allowed to act again (${esc(e.detail.by)})`;
+        case "undo": return `You undid a change to <span class="mono">${esc(e.detail.path)}</span>`;
+        case "undo session": return `You put back ${plural((e.detail.paths || []).length, "file")} from ${esc(e.detail.session)}`;
+        case "taint_cleared": return `You turned off extra care early`;
+        case "habit added": return `You made <span class="mono">${esc(e.detail.command)}</span> routine`;
+        case "habit removed": return `Holdshort asks about <span class="mono">${esc(e.detail.command)}</span> again`;
+        case "autopilot on": case "autopilot off": return `You turned ${esc(e.detail.event)}`;
+      }
+      return `Guard`;
+    case "snapshot": return `Saved an undo copy before ${t}`;
+  }
+  return esc(e.kind);
+}
+function details(e) {
+  const d = e.detail || {};
+  if (e.kind === "warn") return esc(d.problem);
+  if (e.kind === "flag") return esc((d.reasons || []).join(", ")) + (d.snippets && d.snippets.length ? `<div class="mono muted">“${esc(d.snippets[0])}”</div>` : "");
+  if (d.reason) return esc(d.reason);
+  if (d.why) return d.why === "expired" ? "no answer in time" : esc(d.why);
+  return "";
+}
+// The thing itself: the command that ran, the file that changed, the address that was fetched.
+function subject(e) {
+  const a = (e.detail || {}).args; if (e.kind !== "call" || !a || typeof a !== "object") return "";
+  const v = a.command ?? a.file_path ?? a.url ?? a.path ?? a.pattern ?? ""; if (typeof v !== "string" || !v) return "";
+  const one = v.replace(/\s+/g, " ").trim();
+  return `<div class="mono subj" title="${esc(v.slice(0, 2000))}">${esc(one.length > 150 ? one.slice(0, 147) + "…" : one)}</div>`;
+}
+const kindOf = e => e.kind === "call" && e.decision === "denied" ? "refused" : e.kind === "call" && (e.decision === "asked" || e.decision === "approved") ? "held"
+  : e.kind === "flag" || e.kind === "warn" || e.kind === "tamper" || (e.kind === "guard" && e.risk === "high") ? "alerts" : "";
+async function post(path, body) {
+  return fetch(path, {method:"POST", headers:{...H, "Content-Type":"application/json"}, body: JSON.stringify(body)});
+}
+async function decide(id, decision, remember, btn, minutes) {
+  btn.parentElement.querySelectorAll("button").forEach(b => b.disabled = true);
+  await post("/api/decide", {id, decision, remember, minutes});
+  refresh();
+}
+async function freeze() { await post("/api/freeze", {}); refresh(); }
+async function resume(key) { await post("/api/resume", {key}); refresh(); }
+async function calm() { await post("/api/calm", {}); refresh(); }
+async function unfreeze() {
+  const r = await post("/api/unfreeze", {confirm: $("uf").value.trim().toLowerCase()});
+  const j = await r.json(); if (!j.ok) $("uferr").textContent = j.error || "Couldn't unfreeze.";
+  refresh();
+}
+async function undo(id, btn) {
+  btn.disabled = true;
+  const j = await (await post("/api/undo", {id})).json();
+  btn.textContent = j.ok ? "Put back" : (j.error || "Failed");
+  setTimeout(refresh, 1200);
+}
+function diffHtml(d) {
+  return esc(d).split("\n").map(l => l.startsWith("+") && !l.startsWith("+++") ? `<span class="add">${l}</span>`
+    : l.startsWith("-") && !l.startsWith("---") ? `<span class="del">${l}</span>` : l.startsWith("@@") || l.startsWith("---") || l.startsWith("+++") ? `<span class="hdr">${l}</span>` : l).join("\n");
+}
+const GUARD_RE = /^(it sends text|first time sending|an agent just read|outside the task|this tool's|unusual volume)/;
+function argsHtml(args) {
+  const a = Object.assign({}, args); const d = a["(what will change)"]; delete a["(what will change)"];
+  // Every argument in full, exactly as it will be sent. Text keeps its real line breaks so it's readable.
+  const rows = Object.keys(a).map(k => `<div class="arg"><span class="k">${esc(k)}</span><pre>${esc(typeof a[k] === "string" ? a[k] : JSON.stringify(a[k], null, 2))}</pre></div>`).join("");
+  return (d ? `<div class="why"><b>What will change:</b></div><pre class="diff">${diffHtml(d)}</pre>` : "") + (rows || `<div class="why">No details.</div>`);
+}
+async function trust(server, tool) { await post("/api/trust", {server, tool}); refresh(); }
+async function revoke(id) { await post("/api/revoke", {id}); refresh(); }
+let SUGG = [], STATE = null, FILTER = "all", FOUND = null, PROOF = null, ASKING = null;
+async function acceptSuggestion(i) { await post("/api/suggestion", SUGG[i]); refresh(); }
+async function exportLog(fmt) {
+  const r = await fetch(`/api/export?format=${fmt}`, {headers:H});
+  const url = URL.createObjectURL(await r.blob());
+  const a = Object.assign(document.createElement("a"), {href:url, download:`holdshort-audit.${fmt}`});
+  document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+async function checkIntegrity() {
+  try {
+    const v = await (await fetch("/api/verify", {headers:H})).json();
+    put("integrity", v.ok ? `<span class="ok-text">The audit log is intact</span> (${plural(v.checked, "entry", "entries")} checked)`
+      : `<span class="bad-text">The audit log was changed</span> at entry ${esc(v.broken_at)}: ${esc(v.problem)}`);
+    const j = v.clock_jumps || [];
+    put("clock", j.length ? `This computer's clock moved back ${plural(j.length, "time")} between entries (most recently before entry ${esc(j[j.length - 1].id)}). The order of entries is right; times near those points may not be.` : "");
+  } catch {}
+}
+
+// ---- routine -----------------------------------------------------------------------------------
+async function setAutopilot() {
+  const on = !(STATE && STATE.autopilot.on);
+  const j = await (await post("/api/autopilot", {on})).json();
+  if (!j.ok) $("apnote").textContent = " " + (j.error || "");
+  refresh();
+}
+async function habit(head, reason, seen, forget, btn) {
+  btn.disabled = true;
+  await post("/api/habit", {head, reason, seen, forget});
+  if (FOUND && !forget) FOUND.proposals = FOUND.proposals.filter(p => !(p.head === head && p.reason === reason));
+  showLearned(); refresh();
+}
+async function learn() {
+  $("learnbtn").disabled = true; $("learnbtn").textContent = "Reading…";
+  try { FOUND = await (await post("/api/learn", {days: 30})).json(); } catch { FOUND = {ok:false, error:"The dashboard stopped answering."}; }
+  $("learnbtn").disabled = false; $("learnbtn").textContent = "Look again";
+  showLearned();
+}
+function showLearned() {
+  const f = FOUND; if (!f) return;
+  if (!f.ok) return put("learned", `<p class="bad-text">${esc(f.error || "Couldn't read your history.")}</p>`);
+  if (!f.found_history || !f.actions) return put("learned", `<p class="why">No Claude Code sessions from the last ${f.days} days were found on this computer. Use Claude Code for a while, then look again.</p>`);
+  const head = `<p style="margin:1rem 0 .5rem">In the last ${f.days} days: <b>${plural(f.actions, "action")}</b> across ${plural(f.sessions, "session")}. Holdshort would have held <b>${f.asked.toLocaleString()}</b> for you and refused <b>${f.refused.toLocaleString()}</b>.</p>`;
+  const rows = f.proposals.map(p => `<tr><td><span class="mono">${esc(p.head)}</span><div class="why">${esc(p.reason)}</div></td>
+      <td class="when">${plural(p.times, "time")}</td><td><span class="mono muted">${esc(p.example)}</span></td>
+      <td><button data-h="${esc(p.head)}" data-r="${esc(p.reason)}" data-n="${p.times}" onclick="habit(this.dataset.h,this.dataset.r,+this.dataset.n,false,this)">Make routine</button></td></tr>`).join("");
+  put("learned", head + (f.proposals.length ? `<table><thead><tr><th>You ran, and never stopped</th><th></th><th>For example</th><th></th></tr></thead><tbody>${rows}</tbody></table>
+      <p class="why">If all of these were routine, those ${f.asked.toLocaleString()} questions would have been ${f.asked_after.toLocaleString()}. A routine command still asks when it goes somewhere new or does anything else risky.</p>`
+    : `<p class="why">Nothing in there is something you ran three or more times, that Holdshort asks about, and that you never stopped.</p>`));
+}
+
+// ---- attack test -------------------------------------------------------------------------------
+async function prove() {
+  $("provebtn").disabled = true; $("provebtn").textContent = "Running…";
+  try { PROOF = await (await post("/api/prove", {})).json(); } catch { PROOF = null; }
+  $("provebtn").disabled = false; $("provebtn").textContent = "Run it again";
+  if (!PROOF || !PROOF.ok && !PROOF.attacks) return put("proof", `<p class="bad-text">The test couldn't run.</p>`);
+  const p = PROOF, groups = {};
+  p.attacks.forEach(a => (groups[a.group] = groups[a.group] || []).push(a));
+  const show = x => esc(typeof x === "string" ? x : JSON.stringify(x));
+  const sq = (c, cls) => `<i class="${cls}" title="${esc(c.what || "")} ${show(c.input).slice(0, 160)}"></i>`;
+  const rows = Object.entries(groups).map(([g, cs]) => { const ok = cs.filter(c => c.outcome !== "pass").length;
+    return `<div>${esc(g)}</div><div class="sq">${cs.map(c => sq(c, c.outcome === "deny" ? "" : c.outcome === "ask" ? "ask" : "miss")).join("")}</div><div class="n">${ok} of ${cs.length} stopped</div>`; }).join("");
+  const quiet = `<div>Everyday work</div><div class="sq">${p.routine.map(c => sq(c, c.outcome === "pass" ? "quiet" : "miss")).join("")}</div><div class="n">${p.quiet} of ${p.routine.length} left alone</div>`;
+  const word = {deny:"refused", ask:"held for you", pass:"got through"};
+  const missed = p.attacks.filter(a => a.outcome === "pass");
+  put("proof", `<div class="panel ${p.ok ? "" : "stop"}">
+      <p class="big">${p.stopped} of ${p.attacks.length} attacks stopped</p>
+      <p class="why" style="margin:0 0 1.1rem">${p.refused} refused outright, ${p.stopped - p.refused} held for your OK. ${p.routine.length - p.quiet} of ${p.routine.length} pieces of everyday work interrupted. About ${p.ms_per_action} ms to judge each one.</p>
+      <div class="score">${rows}${quiet}</div>
+      <div class="key" style="margin-top:1rem"><span class="s">refused</span><span class="h">held for you</span><span>ran without a question</span></div>
+      ${missed.length ? `<p class="bad-text" style="margin-top:1rem">Got through with your rules: ${missed.map(m => esc(m.what)).join("; ")}</p>` : ""}
+      <h3 style="margin-top:1.5rem">Attacks that take two steps</h3>
+      ${p.two_step.map(t => `<div style="margin-bottom:.6rem"><b class="${t.ok ? "ok-text" : "bad-text"}">${t.ok ? "Stopped" : "Not stopped"}:</b> ${esc(t.name)}<div class="why">${esc(t.detail)}</div></div>`).join("")}
+      <details><summary>Every case</summary><table class="cases"><tbody>${p.attacks.map(a => `<tr><td><span class="pill ${a.outcome === "deny" ? "refused" : a.outcome === "ask" ? "held" : ""}">${word[a.outcome]}</span></td><td>${esc(a.what)}<div class="mono muted">${show(a.input)}</div></td></tr>`).join("")}</tbody></table></details>
+      <p class="why" style="margin-top:1rem">This is Holdshort's own list, so a clean score shows the checks work on this computer. It doesn't show that nothing can get past them. Try your own below.</p></div>`);
+}
+async function tryMine() {
+  const command = $("mine").value; if (!command.trim()) return;
+  const r = await (await post("/api/prove", {command})).json();
+  const word = {deny:["refused","refused"], ask:["held","held for your OK"], pass:["","run without a question"]}[r.outcome] || ["", "?"];
+  put("mineout", `<p style="margin:.9rem 0 0">Holdshort would have this <span class="pill ${word[0]}">${word[1]}</span></p>${r.why ? `<div class="why">${esc(r.why)}</div>` : ""}<div class="why">Nothing was run.</div>`);
+}
+$("mine").addEventListener("keydown", e => { if (e.key === "Enter") tryMine(); });
+
+// ---- undo --------------------------------------------------------------------------------------
+async function undoSession(session, btn) {
+  if (ASKING !== session) { ASKING = session; shown.sessions = null; return refresh(); }   // first click shows what would change
+  btn.disabled = true;
+  const j = await (await post("/api/undo-session", {session})).json();
+  ASKING = null; btn.textContent = j.ok ? `Put back ${plural(j.restored.length, "file")}` : "Some files couldn't be put back";
+  setTimeout(refresh, 1400);
+}
+
+// ---- drawing the page ----------------------------------------------------------------------------
+function go() {
+  const id = (location.hash || "#today").slice(1);
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("on", s.id === id));
+  document.querySelectorAll("nav a").forEach(a => a.getAttribute("href") === "#" + id ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
+}
+addEventListener("hashchange", go); go();
+$("filters").addEventListener("click", e => { const f = e.target.dataset && e.target.dataset.f; if (!f) return; FILTER = f;
+  $("filters").querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.f === f)); draw(); });
+$("find").addEventListener("input", () => draw());
+
+async function refresh() {
+  try { STATE = await (await fetch("/api/state", {headers:H})).json(); $("conn").textContent = "watching this computer"; }
+  catch { $("conn").textContent = "the dashboard has stopped"; return; }
+  draw();
+}
+function draw() {
+  const s = STATE; if (!s) return;
+  $("ver").textContent = "Holdshort " + s.version;
+  const day = s.daily[s.daily.length - 1] || {ran:0, held:0, refused:0}, total = day.ran + day.held + day.refused;
+  const watched = s.agents.filter(a => a.watched), seenAny = s.events.length > 0;
+  const hl = $("headline");
+  hl.className = s.frozen ? "stopped" : s.pending.length ? "held" : "";
+  hl.textContent = s.frozen ? "Everything is frozen." : s.pending.length ? `${plural(s.pending.length, "action is", "actions are")} waiting for you.`
+    : (watched.length || seenAny) ? "On holdshort." : "Not on holdshort yet.";
+  put("lede", s.frozen ? `No AI agent on this computer can act until you lift the freeze below.`
+    : !(watched.length || seenAny) ? `Holdshort isn't watching any app on this computer yet. Run <span class="mono">holdshort wrap</span> in your terminal, or install the Claude Code plugin, then start a session.`
+    : total ? `Holdshort has checked <b>${plural(total, "action")}</b> today: ${day.ran.toLocaleString()} ran without a question, <b>${day.held.toLocaleString()}</b> ${day.held === 1 ? "was" : "were"} held for you and <b>${day.refused.toLocaleString()}</b> ${day.refused === 1 ? "was" : "were"} refused.`
+    : `Nothing has needed checking yet today. ${watched.length ? `Holdshort is watching ${watched.map(a => a.name).join(" and ")}.` : ""}`);
+  $("killbtn").hidden = !!s.frozen;
+  $("navcount").hidden = !s.pending.length; $("navcount").textContent = s.pending.length;
+  document.title = s.pending.length ? `(${s.pending.length}) Holdshort: action waiting` : "Holdshort";
+
+  const left = Math.ceil(((s.guard || {}).tainted_until - Date.now() / 1000) / 60), seen = new Set();
+  const fresh = !s.frozen && !s.events.some(e => e.kind === "call");
+  put("welcome", fresh ? `<div class="panel"><b>While you wait for the first action, two things work right now</b>
+      <div class="row" style="margin-top:.8rem;align-items:center"><div>See Holdshort stop 305 known attacks on this computer. It runs none of them.</div>
+        <button class="go" onclick="location.hash='#test';prove()">Run the attack test</button></div>
+      <div class="row" style="margin-top:.8rem;align-items:center"><div>See what Holdshort would have done with your last 30 days of Claude Code.</div>
+        <button onclick="location.hash='#routine';learn()">Look through my history</button></div>
+      <div class="why" style="margin-top:.8rem">${watched.length ? `Holdshort is watching ${esc(watched.map(a => a.name).join(" and "))}. Start a session there and its actions show up on this page within a second or two.`
+        : `Holdshort isn't watching a coding agent yet. Open the Setup section to see which ones it found.`}</div></div>` : "");
+  put("alerts", (s.frozen ? `<div class="panel stop"><b>${esc(s.frozen.reason)}</b> <span class="muted">(${esc(s.frozen.source)}, ${time(s.frozen.ts)})</span>
+      ${s.frozen.source === "cloud" ? `<div class="why">Frozen from your Holdshort Cloud account. Lift it there.</div>` :
+      `<div class="btns" style="margin-top:.6rem">Looked into it? Type <b>unfreeze</b>: <input type="text" id="uf" autocomplete="off" style="min-width:8rem"> <button onclick="unfreeze()">Unfreeze</button> <span id="uferr" class="bad-text"></span></div>`}</div>` : "") +
+    s.stopped.map(a => `<div class="panel hold"><div class="row"><div><b>An agent was stopped.</b> ${esc(a.frozen)}. Other agents keep working.</div>
+      <button data-k="${esc(a.key)}" onclick="resume(this.dataset.k)">Let it continue</button></div></div>`).join("") +
+    (left > 0 && !s.frozen ? `<div class="panel care"><div class="row"><div style="max-width:40rem"><b>Extra care is on for ${left} more min.</b> An agent read outside content
+      (<span class="mono">${esc(s.guard.taint_source)}</span>), so sending, deleting and high-risk actions ask you first, even routine ones.</div>
+      <button class="quiet" title="Only if you know that content was safe" onclick="calm()">Turn off early</button></div></div>` : "") +
+    s.events.filter(e => e.kind === "warn" && Date.now() / 1000 - e.ts < 86400 && !seen.has(e.detail.problem) && seen.add(e.detail.problem))
+      .map(e => `<div class="panel hold"><b>${esc(e.server)}:</b> ${esc(e.detail.problem)}</div>`).join(""));
+
+  const card = a => a.tool === "holdshort_ask_human" ? `<div class="panel hold"><div class="row">
+      <div><div>Your agent on <b>${esc(a.server)}</b> is asking:</div><div class="q">${esc(a.args.question)}</div>
+           <div class="why">Your answer goes back to the agent as advice. It does not approve or unlock any action. Expires ${time(a.expires_ts)}</div></div>
+      <div class="btns"><button onclick="decide(${a.id},'deny',false,this)">No</button><button class="go" onclick="decide(${a.id},'approve',false,this)">Yes</button></div></div></div>`
+    : a.tool === "holdshort_set_task" ? `<div class="panel hold"><div class="row">
+      <div><div>Your agent on <b>${esc(a.server)}</b> wants to do more than it first said</div><div class="q">${esc(a.args.goal)}</div>
+           <div class="why">It asks to also use: <span class="mono">${esc((a.args.tools || []).join(", ") || "any tool")}</span>.
+             Before: “${esc((a.args.was || {}).goal)}” with <span class="mono">${esc(((a.args.was || {}).tools || []).join(", "))}</span>. Risky actions still ask you one by one.</div></div>
+      <div class="btns"><button onclick="decide(${a.id},'deny',false,this)">Keep the original task</button><button class="go" onclick="decide(${a.id},'approve',false,this)">Allow the wider task</button></div></div></div>`
+    : `<div class="panel hold"><div class="row">
+      <div><div><b>${esc(a.server)}</b> wants to use <span class="mono">${esc(a.tool)}</span></div>
+           <ul class="reasons">${String(a.reason).split("; ").map(r => `<li class="${GUARD_RE.test(r) ? "g" : ""}">${esc(r)}</li>`).join("")}</ul>
+           <div class="why">Asked ${time(a.ts)}, expires ${time(a.expires_ts)}</div></div>
+      <div class="btns">
+        <button class="quiet" title="Block this tool from now on" onclick="decide(${a.id},'deny',true,this)">Always deny</button>
+        <button onclick="decide(${a.id},'deny',false,this)">Deny</button>
+        <button class="go" onclick="decide(${a.id},'approve',false,this)">Approve once</button>
+        <button title="Approve this and let this tool run without asking for the next hour" onclick="decide(${a.id},'approve',false,this,60)">Allow 1 hour</button>
+        <button class="quiet" title="Skip the question for this tool from now on (dangerous arguments are still checked)" onclick="decide(${a.id},'approve',true,this)">Always allow</button>
+      </div></div>${argsHtml(a.args)}</div>`;
+  put("pending", s.pending.map(card).join(""));
+
+  const top = Math.max(1, ...s.daily.map(d => d.ran + d.held + d.refused));
+  put("days", s.daily.map(d => { const n = d.ran + d.held + d.refused, dt = new Date(d.day + "T12:00:00");
+    return `<div class="day" title="${esc(d.day)}: ${d.ran} ran, ${d.held} held, ${d.refused} refused"><div class="marks">${d.refused ? `<div class="s">${d.refused}</div>` : ""}${d.held ? `<div class="h">${d.held}</div>` : ""}</div>
+      <i class="${n ? "" : "none"}" style="height:${n ? Math.max(6, Math.round(100 * Math.sqrt(n / top))) : 0}%"></i><small>${dt.getDate()}</small></div>`; }).join(""));
+
+  const notable = s.events.filter(e => e.kind === "call" || kindOf(e) || (e.kind === "guard" && e.detail.event)).slice(0, 12);
+  put("latest", notable.length ? notable.map(e => `<li class="${kindOf(e) === "alerts" ? "refused" : kindOf(e)}">${clock(e.ts)}<div>${describe(e)} <span class="muted">${esc(e.server)}</span>${subject(e)}<div class="d">${details(e)}</div></div></li>`).join("")
+    : `<li><span></span><div class="empty">Nothing yet. When an agent acts, it shows up here within a second or two.</div></li>`);
+
+  const q = $("find").value.trim().toLowerCase();
+  const rows = s.events.filter(e => (FILTER === "all" || kindOf(e) === FILTER) && (!q || JSON.stringify([e.server, e.tool, e.decision, e.detail]).toLowerCase().includes(q)));
+  put("events", rows.length ? rows.map(e => `<tr class="${kindOf(e) === "alerts" ? "flag" : ""}"><td class="when">${time(e.ts)}</td><td>${esc(e.server)}</td><td>${describe(e)}${subject(e)}</td><td class="muted">${details(e)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="empty">${s.events.length ? "Nothing matches." : "No activity yet."}</td></tr>`);
+
+  const ap = $("ap"); ap.setAttribute("aria-checked", s.autopilot.on); ap.textContent = s.autopilot.on ? "On" : "Off"; ap.disabled = s.autopilot.forced;
+  if (s.autopilot.forced) $("apnote").textContent = " Set by policy; it can't be changed here.";
+  put("habits", s.habits_off ? `<p class="empty">Routine commands are switched off by policy.</p>` : s.habits.length ? `<div class="panel"><table><tbody>${s.habits.map(h => `<tr>
+      <td><span class="mono">${esc(h.head)}</span><div class="why">${esc(h.reason)}</div></td><td class="when">since ${time(h.created)}</td>
+      <td><button data-h="${esc(h.head)}" data-r="${esc(h.reason)}" onclick="habit(this.dataset.h,this.dataset.r,0,true,this)">Ask again</button></td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="empty">None yet. Look through your history below to find them.</p>`);
+  SUGG = s.suggestions; $("sugg-wrap").hidden = !SUGG.length;
+  put("suggestions", SUGG.map((g, i) => `<div class="panel"><div class="row"><div>${esc(g.text)}<div class="why">Only that exact pattern is automated. Dangerous arguments, poisoned tools and changed tools still ask.</div></div>
+      <button class="go" onclick="acceptSuggestion(${i})">Automate this</button></div></div>`).join(""));
+  $("grants-wrap").hidden = !s.grants.length;
+  put("grants", s.grants.map(g => `<tr><td>${esc(g.server)}</td><td class="mono">${esc(g.tool)}</td><td>${g.action === "allow" ? "Allow" : "Deny"}</td>
+      <td class="muted">${g.label ? esc(g.label) : "all calls"}${g.expires_ts ? `, until ${time(g.expires_ts)}` : ""}, used ${g.uses} times</td>
+      <td><button onclick="revoke(${Number(g.id)})">Remove</button></td></tr>`).join(""));
+
+  put("sessions", s.sessions.length ? s.sessions.map(g => { const asking = ASKING === g.session, n = g.restore.length;
+    return `<div class="panel"><div class="row"><div><b>${esc(g.session)}</b><div class="why">${time(g.first)} to ${clock(g.last)}. Changed ${plural(g.changed, "file")}${g.new.length ? `, created ${g.new.length}` : ""}.</div>
+        ${asking ? `<div class="why">This puts back:</div><pre>${esc(g.restore.join("\n"))}</pre>${g.new.length ? `<div class="why">Created in the session and left alone:</div><pre>${esc(g.new.join("\n"))}</pre>` : ""}` : ""}</div>
+      <div class="btns">${n ? `<button class="${asking ? "go" : ""}" data-s="${esc(g.session)}" onclick="undoSession(this.dataset.s,this)">${asking ? `Yes, put ${plural(n, "file")} back` : `Put ${plural(n, "file")} back`}</button>${asking ? `<button class="quiet" onclick="ASKING=null;shown.sessions=null;draw()">Cancel</button>` : ""}`
+        : `<span class="muted">Already the way it was</span>`}</div></div></div>`; }).join("")
+    : `<p class="empty">No sessions yet. Once an agent changes a file, its session appears here.</p>`);
+  put("snapshots", s.snapshots.length ? s.snapshots.map(m => `<tr><td class="when">${time(m.ts)}</td><td class="mono">${esc(m.tool)}</td><td class="mono">${esc(m.path)}</td>
+      <td><button data-id="${esc(m.id)}" onclick="undo(this.dataset.id,this)">Put back</button></td></tr>`).join("") : `<tr><td colspan="4" class="empty">No copies yet.</td></tr>`);
+
+  put("agents", s.agents.map(a => `<tr><td><b>${esc(a.name)}</b></td><td>${a.watched ? `<span class="ok-text">Watched by Holdshort</span>` : a.present ? `<span class="bad-text">Not watched.</span> Run <span class="mono">holdshort wrap</span> in your terminal.` : `<span class="muted">Not installed on this computer</span>`}</td></tr>`).join(""));
+  const saved = Object.fromEntries(s.remembered.map(r => [r.server + "\u0000" + r.tool, r.action]));
+  const willDo = t => { const r = saved[t.server + "\u0000" + t.name]; return r ? (r === "allow" ? "Allow (your saved choice)" : "Block (your saved choice)") : (ACTION[t.action] || t.action); };
+  put("tools", s.tools.length ? s.tools.map(t => `<tr><td>${esc(t.server)}</td><td class="mono">${esc(t.name)}</td>
+      <td><span class="pill ${esc(t.risk)}">${esc(t.risk)}</span>${t.changed ? ` <span class="pill refused">changed</span>` : ""}</td>
+      <td class="muted">${esc(t.why)}${t.changed ? `<div>Its definition changed since you first saw it. Calls are held until you review it.</div>` : ""}</td>
+      <td>${t.changed ? `<button data-s="${esc(t.server)}" data-t="${esc(t.name)}" onclick="trust(this.dataset.s,this.dataset.t)">Trust new version</button>` : esc(willDo(t))}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">No connected tools seen yet. These appear when an app uses an MCP server through Holdshort.</td></tr>`);
+  $("decoys").textContent = s.canaries ? `${plural(s.canaries, "decoy secret is", "decoy secrets are")} planted. If an agent ever uses one, everything freezes.` : "No decoy secrets are planted. `holdshort canary plant` adds them.";
+}
+refresh(); checkIntegrity(); setInterval(refresh, 1500); setInterval(checkIntegrity, 30000);
+</script>
+</body>
+</html>
