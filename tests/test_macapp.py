@@ -1,0 +1,134 @@
+"""Holdshort.app: the launcher inside it, run the way the app runs it but with the windows and the browser switched off.
+What this can't show is macOS itself opening the app from Finder."""
+import json
+import os
+import plistlib
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="a Mac app; its launcher is a shell script")
+
+
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    out = tmp_path_factory.mktemp("app")
+    subprocess.run([sys.executable, "-m", "pip", "wheel", str(ROOT), "--no-deps", "-q", "-w", str(out / "dist")], check=True)
+    wheel = next((out / "dist").glob("holdshort-*.whl"))
+    made = subprocess.run([sys.executable, str(ROOT / "packaging/macos/build_app.py"), str(wheel), str(out)],
+                          check=True, capture_output=True, text=True).stdout.strip()
+    return Path(made)
+
+
+def launch(app, home, answer, port=0):
+    env = {"HOME": str(home), "PATH": os.path.dirname(sys.executable) + ":/usr/local/bin:/usr/bin:/bin",
+           "HOLDSHORT_APP_TEST": answer, "HOLDSHORT_APP_PORT": str(port)}
+    return subprocess.run([str(app / "Contents/MacOS/Holdshort")], env=env, capture_output=True, text=True, timeout=180, cwd=str(home))
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def stop(home):
+    try:
+        os.kill(int((home / ".holdshort/dashboard.pid").read_text()), 15)
+    except (OSError, ValueError):
+        pass
+
+
+def test_the_bundle_is_a_proper_app(app):
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    assert info["CFBundleExecutable"] == "Holdshort" and info["CFBundlePackageType"] == "APPL"
+    assert os.access(app / "Contents/MacOS/Holdshort", os.X_OK)
+    import holdshort
+    assert info["CFBundleShortVersionString"] == holdshort.__version__ == (app / "Contents/Resources/version").read_text().strip()
+    assert list((app / "Contents/Resources").glob("holdshort-*.whl"))
+
+
+def test_nothing_happens_until_the_person_says_yes(app, tmp_path):
+    (tmp_path / ".claude").mkdir()
+    run = launch(app, tmp_path, "no")
+    assert run.returncode == 0 and "ASK: Holdshort checks what AI agents do" in run.stdout
+    assert not (tmp_path / ".holdshort/app").exists() and not (tmp_path / ".claude/settings.json").exists()
+    assert not (tmp_path / ".holdshort/dashboard.pid").exists()
+
+
+def test_one_launch_installs_protects_and_opens_the_dashboard(app, tmp_path):
+    (tmp_path / ".claude").mkdir()
+    port = free_port()
+    try:
+        run = launch(app, tmp_path, "yes", port)
+        assert run.returncode == 0, run.stdout + run.stderr
+        holdshort = tmp_path / ".holdshort/app/bin/holdshort"
+        assert holdshort.exists() and (tmp_path / ".local/bin/holdshort").is_symlink()
+        hooks = json.loads((tmp_path / ".claude/settings.json").read_text())["hooks"]
+        assert "PreToolUse" in hooks and "holdshort hook claude-code" in json.dumps(hooks)          # Claude Code is protected
+        link = ""
+        for _ in range(50):
+            text = (tmp_path / ".holdshort/dashboard.test").read_text() if (tmp_path / ".holdshort/dashboard.test").exists() else ""
+            link = next((w for w in text.split() if w.startswith("http://127.0.0.1")), "")
+            if link:
+                break
+            time.sleep(0.2)
+        assert link, "the dashboard didn't start"
+        import http.cookiejar
+        browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        page = browser.open(link, timeout=10).read().decode()
+        assert "<title>Holdshort</title>" in page
+        first = int((tmp_path / ".holdshort/dashboard.pid").read_text())
+
+        # opening the app again: no question this time, and one dashboard, not two
+        again = launch(app, tmp_path, "no", port)
+        assert again.returncode == 0 and "ASK:" not in again.stdout
+        second = int((tmp_path / ".holdshort/dashboard.pid").read_text())
+        assert second != first
+        time.sleep(0.5)
+        with pytest.raises(OSError):
+            os.kill(first, 0)
+        log = (tmp_path / ".holdshort/app.log").read_text()
+        assert log.count("dashboard started") == 2
+    finally:
+        stop(tmp_path)
+
+
+def test_a_newer_app_updates_an_older_install(app, tmp_path):
+    port = free_port()
+    try:
+        assert launch(app, tmp_path, "yes", port).returncode == 0
+        py = tmp_path / ".holdshort/app/bin/python"
+        init = Path(subprocess.run([str(py), "-P", "-c", "import holdshort; print(holdshort.__file__)"], capture_output=True, text=True,
+                                   cwd=str(tmp_path)).stdout.strip())
+        assert tmp_path in init.parents            # the installed copy, never this source tree
+        init.write_text(init.read_text().replace('__version__ = "', '__version__ = "0.0.1-was-'))   # pretend an old one is installed
+        run = launch(app, tmp_path, "no", port)
+        assert run.returncode == 0 and "ASK:" not in run.stdout
+        now = subprocess.run([str(py), "-P", "-c", "import holdshort; print(holdshort.__version__)"], capture_output=True, text=True,
+                             cwd=str(tmp_path)).stdout.strip()
+        assert now == (app / "Contents/Resources/version").read_text().strip()
+        assert "updated 0.0.1-was-" in (tmp_path / ".holdshort/app.log").read_text()
+    finally:
+        stop(tmp_path)
+
+
+def test_a_mac_without_a_new_enough_python_is_told_so(app, tmp_path):
+    env = {"HOME": str(tmp_path), "PATH": "/usr/bin:/bin", "HOLDSHORT_APP_TEST": "yes"}
+    script = (app / "Contents/MacOS/Holdshort").read_text()
+    # Same launcher, but every place it looks for Python comes up empty.
+    (tmp_path / "Resources").mkdir()
+    for f in (app / "Contents/Resources").iterdir():
+        (tmp_path / "Resources" / f.name).write_bytes(f.read_bytes())
+    (tmp_path / "MacOS").mkdir()
+    cut = script.replace("find_python() {", "find_python() { return 1\n")
+    (tmp_path / "MacOS/Holdshort").write_text(cut)
+    run = subprocess.run(["/bin/bash", str(tmp_path / "MacOS/Holdshort")], env=env, capture_output=True, text=True, timeout=60)
+    assert run.returncode == 1 and "needs Python 3.11 or newer" in run.stdout
+    assert not (tmp_path / ".holdshort/app").exists()
