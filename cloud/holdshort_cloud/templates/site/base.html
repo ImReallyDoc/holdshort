@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Holdshort — a seatbelt for your AI agents{% endblock %}</title>
+<meta name="description" content="Holdshort stops AI agents from deleting files, sending email or spending money without a person's OK. Five-minute install, approve from your phone, quantum-safe.">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<script src="/static/app.js?v={{ version }}" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav">
+    <a class="logo" href="/">holdshort<span>.</span></a>
+    <a class="link hide-sm" href="/#why">Why Holdshort</a>
+    <a class="link hide-sm" href="/#how">How it works</a>
+    <a class="link hide-sm" href="/pricing">Pricing</a>
+    <a class="link hide-sm" href="/security">Security</a>
+    <span class="sp"></span>
+    {% if ctx %}<a class="btn primary small" href="/app">Open dashboard</a>
+    {% else %}<a class="link" href="/login">Log in</a><a class="btn primary small" href="/signup">Start free</a>{% endif %}
+  </nav>
+</div>
+{% block body %}{% endblock %}
+<footer><div class="wrap row">
+  <span>© Holdshort</span><span class="muted">·</span><a href="/security">Security</a><a href="/pricing">Pricing</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a>
+  <span class="sp"></span><span class="muted">v{{ version }}</span>
+</div></footer>
+</body>
+</html>

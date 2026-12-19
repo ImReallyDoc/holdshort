@@ -1,0 +1,25 @@
+{% extends "site/base.html" %}
+{% block title %}Security · Holdshort{% endblock %}
+{% block body %}
+<section class="section wrap">
+  <h2>How Holdshort is secured</h2>
+  <p class="sub">A security product has to be more careful than what it protects. Here is exactly what we do, and what we don't claim.</p>
+  <div class="grid g2">
+    <div class="card"><h3>Quantum-safe signing</h3><p class="muted">Policies, approval decisions and device audit batches are signed with a hybrid of <b>ML-DSA-65</b> (NIST FIPS 204, post-quantum) and <b>Ed25519</b>. Both must verify. Devices pin this server's key when they enroll and refuse anything else.</p>
+      <p class="hint">This server's signing key fingerprint:</p><div class="codebox">{{ fingerprint }}</div>
+      <p class="hint">Compare it with what <code>holdshort connect</code> prints on your device.</p></div>
+    <div class="card"><h3>Quantum-safe transport</h3><p class="muted">Agents refuse plain HTTP, require TLS 1.3, never follow redirects, and use hybrid post-quantum key exchange (X25519 + ML-KEM-768) when both ends support it (OpenSSL 3.5+).</p></div>
+    <div class="card"><h3>No silent downgrades</h3><p class="muted">Devices reject policy versions older than the one they have (rollback protection), and your organization's policy is a floor: nobody on a device can loosen it or switch Holdshort off.</p></div>
+    <div class="card"><h3>Tamper-evident audit trail</h3><p class="muted">Every event is SHA-256 hash-chained on the device, signed in batches with the device's own hybrid key, and re-verified here. Gaps and edits are flagged on the device page and in compliance reports.</p></div>
+    <div class="card"><h3>Your account</h3><p class="muted">Two-factor sign-in is required for everyone (authenticator app, email or text), and a sign-in from a new network needs an extra emailed code. Sensitive changes ask you to confirm it's you again. Loosening the policy waits 24 hours and emails every admin, who can cancel it. Passwords are hashed with scrypt; session, device and enrollment tokens are stored only as hashes; logins are rate limited; every admin action is logged.</p></div>
+    <div class="card"><h3>Your data</h3><p class="muted">Secrets in tool arguments (API keys, tokens, passwords, private keys) are masked on the device before anything is stored or sent. Device reports are encrypted end to end to this server, past any CDN, and encrypted again at rest. Holdshort Guard remembers what agents read as fingerprints only, on the device, never the text. History is kept only as long as your plan's retention. Webhooks can't target internal networks.</p></div>
+    <div class="card"><h3>Emergency controls</h3><p class="muted">Freezing every agent takes one tap and never asks you to sign in again; unfreezing does. The freeze reaches devices as a signed message whose version only moves forward, so an old "all clear" can't be replayed. A device that froze itself (a decoy secret was used) stays frozen until you say you've investigated.</p></div>
+    <div class="card"><h3>The dashboard on each computer</h3><p class="muted">It opens only through a private link printed in the owner's terminal, so nothing else on that computer, including an AI agent, can load it and approve its own requests.</p></div>
+    <div class="card"><h3>Holdshort can't be quietly removed</h3><p class="muted">In gateway mode Holdshort holds your tools' keys, so bypassing it leaves an agent with nothing. A watchdog reports AI apps that stop going through Holdshort, and Holdshort's own files are checked against the release.</p></div>
+  </div>
+  <div class="card section">
+    <h3>What we don't claim</h3>
+    <p class="muted">No product can detect every prompt-injection attack. Holdshort's detection of attack text is a tripwire. The real protection is behavior: harmful actions need a person's approval, copied data and new recipients are held, and decoy secrets catch agents that go rogue. Those have limits too: data that has been reworded or translated isn't recognized as a copy, and undo covers local files only. If you approve a shell or code-execution tool, the agent can do whatever your account can. Read the full threat model in the open-source repository.</p>
+  </div>
+</section>
+{% endblock %}

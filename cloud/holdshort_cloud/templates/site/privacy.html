@@ -1,0 +1,49 @@
+{% extends "site/base.html" %}
+{% block title %}Privacy · Holdshort{% endblock %}
+{% block body %}
+<section class="section wrap prose">
+  <h2>Privacy Policy</h2>
+  {% if not legal_reviewed %}<div class="err" role="note"><b>Draft.</b> This page was written from what the software actually does. It has not been reviewed by a lawyer yet{% if not legal_named or not governing_law %}, and the operator's details are not filled in{% endif %}.</div>{% endif %}
+  <p class="sub">What {{ legal_name }} ("we") collects when you use Holdshort Cloud at {{ site_host }}, why, and what you can do about it.</p>
+
+  <h3>What we collect</h3>
+  <ul>
+    <li><b>Your account:</b> email address, password (stored only as a slow, salted hash), company name, and your two-factor settings. A phone number only if you choose text-message codes.</li>
+    <li><b>Sign-in safety:</b> the network address and browser of each sign-in, so we can ask for an extra code from a new place and show you where you're signed in.</li>
+    <li><b>Your devices:</b> the name, computer name, operating system and Holdshort version of each device you connect, and which AI apps and tool connections Holdshort protects there.</li>
+    <li><b>Activity:</b> a record of what AI agents on your devices tried to do: the tool, the decision and the reason. The details of each action (its arguments) are encrypted on the device with a key only this server holds, and are stored encrypted. Secrets Holdshort recognizes are removed on the device before anything is sent.</li>
+    <li><b>Approvals:</b> requests waiting for a person, and who decided them.</li>
+    <li><b>Billing:</b> if you buy a plan, the payment is handled by Stripe. We never see or store your card number. We keep the plan you chose and Stripe's customer reference.</li>
+  </ul>
+  <p>We do not collect the contents of your files, your AI conversations, or what your AI tools return. Holdshort remembers what an agent has read only as scrambled fingerprints, and those stay on the device.</p>
+
+  <h3>Why we use it</h3>
+  <p>To run the service: sign you in safely, show your team what their AI agents did, deliver approval requests and alerts, apply your policy to your devices, and bill for paid plans. We do not sell your data, show ads, or use your data to train AI models.</p>
+
+  <h3>Who else handles it</h3>
+  <ul>
+    <li><b>Cloudflare</b> carries traffic between you and this server.</li>
+    {% if billing_on %}<li><b>Stripe</b> processes payments.</li>{% endif %}
+    {% if email_sender %}<li><b>An email provider</b> delivers sign-in codes and alerts.</li>{% endif %}
+    {% if sms_sender %}<li><b>Twilio</b> delivers text-message codes, if you turn them on.</li>{% endif %}
+    <li><b>A webhook you set</b> (for example Slack) receives your alerts, if you add one.</li>
+  </ul>
+
+  <h3>How long we keep it</h3>
+  <p>For as long as your company has an account. An owner can delete the company and everything in it at any time from Settings; that erases devices, policy, activity, approvals and the team from this server's database straight away. Backups, if the operator keeps them, age out on the operator's backup schedule.</p>
+
+  <h3>Your choices</h3>
+  <ul>
+    <li>Download your activity as a file from the Activity page.</li>
+    <li>Remove a device or a team member at any time.</li>
+    <li>Delete the whole company from Settings.</li>
+    <li>Ask us anything, or ask for a copy or correction of your data: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.</li>
+  </ul>
+
+  <h3>Security</h3>
+  <p>How Holdshort protects this data is described on the <a href="/security">Security</a> page. If we learn of a breach that affects your data, we will tell your company's owners by email without undue delay.</p>
+
+  <h3>Changes</h3>
+  <p>If this policy changes in a way that matters, we will email your company's owners before the change takes effect.</p>
+</section>
+{% endblock %}

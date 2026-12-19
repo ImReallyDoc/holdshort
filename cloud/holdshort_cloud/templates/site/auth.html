@@ -1,0 +1,89 @@
+{% extends "site/base.html" %}
+{% block title %}{% if mode == 'signup' %}Start free{% elif mode == 'login' %}Log in{% else %}Holdshort{% endif %} · Holdshort{% endblock %}
+{% block body %}
+<div class="auth wrap">
+  {% if error %}<div class="err">{{ error }}</div>{% endif %}{% if info %}<div class="ok">{{ info }}</div>{% endif %}
+  {% if mode == 'signup' %}
+    <h1>Protect your business's AI agents</h1>
+    <p class="muted">Free for 2 devices. No card needed.</p>
+    <form method="post" action="/signup">
+      <label for="company">Company name</label><input id="company" name="company" value="{{ company or '' }}" required maxlength="80">
+      <label for="email">Work email</label><input id="email" name="email" type="email" value="{{ email or '' }}" required autocomplete="email">
+      <label for="password">Password</label><input id="password" name="password" type="password" minlength="10" required autocomplete="new-password">
+      <p class="hint">At least 10 characters.</p>
+      <button class="btn primary block">Create account</button>
+      <p class="hint">By creating an account you agree to the <a href="/terms">Terms</a> and the <a href="/privacy">Privacy Policy</a>.</p>
+    </form>
+    <p class="hint">Already have an account? <a href="/login">Log in</a></p>
+  {% elif mode == 'login' %}
+    <h1>Log in</h1>
+    <form method="post" action="/login">
+      <label for="email">Email</label><input id="email" name="email" type="email" value="{{ email or '' }}" required autocomplete="email">
+      <label for="password">Password</label><input id="password" name="password" type="password" required autocomplete="current-password">
+      <p></p><button class="btn primary block">Log in</button>
+    </form>
+    <p class="hint"><a href="/forgot">Forgot your password?</a> · New here? <a href="/signup">Start free</a></p>
+  {% elif mode == 'verify' %}
+    <h1>Check your email</h1>
+    <p class="muted">We sent a 6-digit code to <b>{{ hint }}</b>. It confirms your email and turns on two-factor sign-in.</p>
+    <form method="post" action="/verify">
+      <label for="code">Code</label><input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="8" autofocus>
+      <p></p><button class="btn primary block">Confirm</button>
+    </form>
+    <form method="post" action="/verify"><input type="hidden" name="resend" value="1"><button class="btn small">Send a new code</button></form>
+  {% elif mode == '2fa' %}
+    <h1>Confirm it's you</h1>
+    {% if new_location %}<div class="err">This is a sign-in from a network your account hasn't used before.</div>{% endif %}
+    <form method="post" action="/login/2fa">
+      {% if method == 'totp' %}<label for="code">6-digit code from your authenticator app</label>
+      {% else %}<label for="code">Code we sent to {{ hint }}</label>{% endif %}
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="16" autofocus>
+      {% if location %}<label for="lc">Code we just emailed you (new location)</label>
+      <input id="lc" name="location_code" inputmode="numeric" required maxlength="8">{% endif %}
+      <label class="check"><input type="checkbox" name="trust" value="1"> Trust this browser for 30 days on this network</label>
+      <p class="hint">Lost your device? Enter one of your recovery codes instead.</p>
+      <button class="btn primary block">Continue</button>
+    </form>
+    {% if method != 'totp' or location %}<form method="post" action="/login/2fa"><input type="hidden" name="resend" value="1"><button class="btn small">Send new codes</button></form>{% endif %}
+  {% elif mode == 'confirm' %}
+    <h1>Confirm it's you</h1>
+    <p class="muted">This change affects your organization's protection, so we need a fresh code{% if method != 'totp' %} (sent to {{ hint }}){% endif %}.</p>
+    <form method="post" action="/app/confirm?next={{ next|urlencode }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="code">{% if method == 'totp' %}Code from your authenticator app{% else %}6-digit code{% endif %}</label>
+      <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" required maxlength="16" autofocus>
+      <p></p><button class="btn primary block">Confirm</button>
+    </form>
+  {% elif mode == 'forgot' %}
+    <h1>Reset your password</h1>
+    <p class="muted">Enter your account email. We'll send a link that works once, for 30 minutes.</p>
+    <form method="post" action="/forgot">
+      <label for="email">Email</label><input id="email" name="email" type="email" required autocomplete="email" autofocus>
+      <p></p><button class="btn primary block">Send reset link</button>
+    </form>
+    <p class="hint"><a href="/login">Back to log in</a></p>
+  {% elif mode == 'reset' %}
+    <h1>Choose a new password</h1>
+    <form method="post">
+      {% if needs_factor %}
+      <label for="code">{% if method == 'totp' %}Code from your authenticator app{% else %}Code we texted to {{ hint }}{% endif %} (or a recovery code)</label>
+      <input id="code" name="code" required maxlength="16" autocomplete="one-time-code">
+      {% endif %}
+      <label for="password">New password</label><input id="password" name="password" type="password" minlength="10" required autocomplete="new-password">
+      <p class="hint">At least 10 characters. You'll be signed out everywhere.</p>
+      <button class="btn primary block">Change password</button>
+    </form>
+  {% elif mode == 'invite' %}
+    <h1>Join {{ company }} on Holdshort</h1>
+    <p class="muted">You were invited as <b>{{ email }}</b>.</p>
+    <form method="post">
+      <label for="password">Choose a password (or your existing Holdshort password)</label>
+      <input id="password" name="password" type="password" required autocomplete="new-password">
+      <p></p><button class="btn primary block">Join team</button>
+    </form>
+  {% elif mode == 'closed' %}
+    <h1>Sign-ups are closed</h1><p class="muted">Ask your administrator for an invite.</p>
+  {% else %}
+    <h1>Holdshort</h1><p class="muted">{{ message }}</p>
+  {% endif %}
+</div>
+{% endblock %}

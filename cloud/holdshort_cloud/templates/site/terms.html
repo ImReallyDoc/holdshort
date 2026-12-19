@@ -1,0 +1,39 @@
+{% extends "site/base.html" %}
+{% block title %}Terms · Holdshort{% endblock %}
+{% block body %}
+<section class="section wrap prose">
+  <h2>Terms of Service</h2>
+  {% if not legal_reviewed %}<div class="err" role="note"><b>Draft.</b> This page was written from what the software actually does. It has not been reviewed by a lawyer yet{% if not legal_named or not governing_law %}, and the operator's details are not filled in{% endif %}.</div>{% endif %}
+  <p class="sub">The agreement between your company and {{ legal_name }} ("we") for using Holdshort Cloud at {{ site_host }}.</p>
+
+  <h3>What Holdshort does, and what it can't promise</h3>
+  <p>Holdshort sits between AI agents and the tools they use. It asks a person before risky actions, blocks some outright, and keeps a record. It lowers the risk of an AI agent doing harm. <b>It cannot guarantee that every harmful action will be caught</b>, and it is not a substitute for backups, access controls and your own judgment. You decide what your agents are allowed to do; an action you or your team approve is your decision.</p>
+
+  <h3>Your account</h3>
+  <p>You must give a real email address and keep your sign-in details and two-factor method safe. You are responsible for what people on your team do with the access you give them. Tell us at once if you think your account has been broken into.</p>
+
+  <h3>Acceptable use</h3>
+  <p>Don't use Holdshort to break the law, to attack this service or other people's systems, or to get around its limits. We may suspend an account that does.</p>
+
+  <h3>Plans and payment</h3>
+  <p>The Free plan costs nothing. Paid plans are billed in advance through Stripe at the price shown when you subscribe, and renew until you cancel. You can cancel at any time from the Billing page; your plan then runs to the end of the period you paid for. If a payment fails, the company falls back to the Free plan's limits and nothing is deleted.</p>
+
+  <h3>Your data</h3>
+  <p>Your data is yours. We handle it as the <a href="/privacy">Privacy Policy</a> describes. You can download your activity and delete your company at any time.</p>
+
+  <h3>Changes and availability</h3>
+  <p>We may improve or change the service, and will give notice of changes that take something away. We work to keep the service running but do not promise it will never be interrupted. Your devices keep enforcing their last policy if this server can't be reached.</p>
+
+  <h3>Warranty and liability</h3>
+  <p>The service is provided "as is", without warranties of any kind, to the extent the law allows. To the extent the law allows, our total liability for any claim about the service is limited to what your company paid us in the twelve months before the claim, and neither side is liable for indirect or consequential losses.</p>
+
+  <h3>Ending the agreement</h3>
+  <p>You can stop at any time by deleting your company. We may end an account that breaks these terms, with notice where we reasonably can.</p>
+
+  <h3>Law</h3>
+  <p>{% if governing_law %}These terms are governed by the laws of {{ governing_law }}.{% else %}<i>The governing law has not been set by the operator yet.</i>{% endif %}</p>
+
+  <h3>Contact</h3>
+  <p><a href="mailto:{{ contact_email }}">{{ contact_email }}</a></p>
+</section>
+{% endblock %}
