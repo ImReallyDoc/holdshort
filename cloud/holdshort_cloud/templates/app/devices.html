@@ -1,0 +1,36 @@
+{% extends "app/base.html" %}
+{% block title %}Devices{% endblock %}
+{% block main %}
+<h1>Devices</h1>
+<p class="lede">Every computer and server running Holdshort. {{ devices|length }} of {{ plan.devices }} on your {{ plan.name }} plan.</p>
+{% if limit_hit %}<div class="err">You've reached your plan's device limit. <a href="/app/billing">Upgrade</a> to add more.</div>{% endif %}
+{% if code %}
+<div class="card">
+  <h3>Add a device</h3>
+  <p class="muted">Run this on the computer or server you want to protect. The code works once and expires in 24 hours.</p>
+  <div class="tabs"><a href="#" data-tab="unix" class="on">Mac &amp; Linux</a><a href="#" data-tab="win">Windows</a><a href="#" data-tab="manual">Already installed</a></div>
+  <div data-pane="unix"><div class="codebox" id="cmd-unix">curl -fsSL {{ public_url }}/install.sh | sh -s -- --connect {{ code }}</div>
+    <p><button class="btn small" data-copy="cmd-unix">Copy</button> <span class="hint">Open Terminal, paste, press Enter. Works on servers over SSH too.</span></p></div>
+  <div data-pane="win" class="hidden"><div class="codebox" id="cmd-win">&amp; ([scriptblock]::Create((irm {{ public_url }}/install.ps1))) -Connect {{ code }}</div>
+    <p><button class="btn small" data-copy="cmd-win">Copy</button> <span class="hint">Open PowerShell, paste, press Enter.</span></p></div>
+  <div data-pane="manual" class="hidden"><div class="codebox" id="cmd-man">holdshort connect {{ public_url }} {{ code }}</div>
+    <p><button class="btn small" data-copy="cmd-man">Copy</button></p></div>
+  <p class="hint">The device will show a security fingerprint. It should match: <code>{{ fingerprint }}</code></p>
+</div><p></p>
+{% else %}
+{% if role in ('owner', 'admin') %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary">+ Add a device</button></form><p></p>
+{% endif %}
+{% endif %}
+<div class="card">
+  {% if devices %}<table><thead><tr><th>Name</th><th>System</th><th>Last seen</th><th>Audit trail</th><th>Anchors</th><th>Version</th></tr></thead><tbody>
+  {% for d in devices %}<tr>
+    <td><a href="/app/devices/{{ d.id }}">{{ d.name }}</a></td><td class="muted">{{ d.os }}</td>
+    <td class="muted">{{ d.last_seen|ago }}</td>
+    <td>{% if d.chain_ok == 0 %}<span class="badge high">gap or edit found</span>{% elif d.chain_ok == 1 %}<span class="badge low">verified</span>{% else %}<span class="muted">no events yet</span>{% endif %}</td>
+    <td>{% if d.tamper %}<span class="badge high">{{ d.tamper }} tamper alert{{ 's' if d.tamper != 1 }}</span>{% elif d.integrity == 'modified' %}<span class="badge high">Holdshort modified</span>{% else %}<span class="badge low">intact</span>{% endif %}
+      {% if d.last_seen and (d.last_seen|ago).endswith('days ago') %}<span class="badge medium">silent</span>{% endif %}</td>
+    <td class="muted">{{ d.version }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">No devices yet. Add your first one above; it takes a minute.</p>{% endif %}
+</div>
+{% endblock %}

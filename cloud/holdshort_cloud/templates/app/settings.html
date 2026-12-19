@@ -1,0 +1,78 @@
+{% extends "app/base.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+<h1>Settings</h1>
+<div class="mlinks">
+  <a href="/app/policy">Policy</a><a href="/app/team">Team</a><a href="/app/report">Compliance report</a><a href="/app/billing">Billing</a>
+  <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="linkbtn">Log out</button></form>
+</div>
+{% if msg %}<div class="ok">{{ msg }}</div>{% endif %}{% if error %}<div class="err">{{ error }}</div>{% endif %}
+<div class="grid g2">
+  <form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="org">
+    <h3>Organization</h3>
+    <label>Name</label><input name="name" value="{{ org.name }}" {% if role != 'owner' %}disabled{% endif %}>
+    <label>Alerts webhook (Slack, Teams, Discord)</label><input name="webhook_url" value="{{ org.webhook_url or '' }}" placeholder="https://hooks.slack.com/services/…" {% if role != 'owner' %}disabled{% endif %}>
+    <p class="hint">Get a message when an action needs approval or an attack is flagged. {% if not plan.webhooks %}<b>Available on Team and Business.</b>{% endif %}</p>
+    {% if role == 'owner' %}<button class="btn primary">Save</button>{% endif %}
+  </form>
+  <div class="card"><h3>Two-factor sign-in <span class="badge low">required</span></h3>
+    <p class="muted">Every sign-in needs a second step. Current method:
+      <b>{{ {'totp': 'authenticator app (strongest)', 'sms': 'text message', 'email': 'email code'}[user.mfa_method] }}</b>.</p>
+    {% if codes %}<div class="ok">Recovery codes, shown once. Store them somewhere safe; each works one time.</div>
+      <div class="codebox" id="rc">{{ codes|join('\n') }}</div><p><button class="btn small" data-copy="rc">Copy</button></p>{% endif %}
+    {% if new_secret %}
+      <p>Add this key to an authenticator app (Google Authenticator, 1Password, Authy…), then enter the code it shows.</p>
+      <div class="codebox" id="totp">{{ new_secret }}</div><p><button class="btn small" data-copy="totp">Copy</button> <a class="btn small" href="{{ uri }}">Open in app</a></p>
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="totp_confirm"><input type="hidden" name="secret" value="{{ new_secret }}">
+        <label>Code</label><input name="code" inputmode="numeric" required><p></p><button class="btn primary">Turn on</button></form>
+    {% elif sms_pending %}
+      <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="sms_confirm">
+        <label>Code we texted you</label><input name="code" inputmode="numeric" required><p></p><button class="btn primary">Confirm phone</button></form>
+    {% else %}
+      <div class="row">
+        {% if user.mfa_method != 'totp' %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="totp_start"><button class="btn primary small">Use an authenticator app</button></form>{% endif %}
+        {% if user.mfa_method != 'email' %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="use_email"><button class="btn small">Use email codes</button></form>{% endif %}
+        <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="recovery"><button class="btn small">New recovery codes ({{ n_codes }} left)</button></form>
+      </div>
+      {% if user.mfa_method != 'sms' %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="sms_start">
+        <label>Or use text messages</label><div class="row"><input name="phone" placeholder="+14155550123" autocomplete="tel"><button class="btn small">Text me a code</button></div>
+        <p class="hint">Text codes are better than nothing, but SIM-swap attacks can intercept them. An authenticator app is safer.</p></form>{% endif %}
+    {% endif %}
+    <p class="hint">Changing these asks you to confirm it's you, and we email you about every change.</p>
+  </div>
+  <form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="password">
+    <h3>Change password</h3>
+    <label>Current password</label><input name="current_password" type="password" required autocomplete="current-password">
+    <label>New password</label><input name="new_password" type="password" minlength="10" required autocomplete="new-password">
+    <p></p><button class="btn">Change password</button><p class="hint">Signs you out on every other device.</p>
+  </form>
+  <form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="new_org">
+    <h3>Manage another organization</h3>
+    <p class="muted">For IT providers and people with several businesses. Each organization has its own devices, policy, team and billing.</p>
+    <label>Organization name</label><input name="name" required maxlength="80"><p></p><button class="btn">Create</button>
+  </form>
+</div>
+<p></p>
+{% if role == 'owner' %}
+<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete_org">
+  <h3>Delete this company</h3>
+  <p class="muted">Erases <b>{{ org.name }}</b> and everything in it: devices, policy, activity, approvals and the team. People who aren't in another company are erased too. Devices keep their last policy and stop reporting. This can't be undone.</p>
+  <label for="confirm_name">Type the company name to confirm</label><input id="confirm_name" name="confirm_name" autocomplete="off" required>
+  <p></p><button class="btn danger">Delete company and all its data</button>
+  <p class="hint">Asks you to confirm it's you first. Every owner and admin is emailed.</p>
+</form>
+<p></p>
+{% endif %}
+<div class="grid g2">
+  <div class="card"><h3>Where you're signed in</h3>
+    <table><tbody>{% for x in sessions %}<tr><td>{{ x.ip or '?' }}<div class="hint">{{ (x.user_agent or '')[:60] }}</div></td><td class="muted nowrap">{{ x.created|ago }}</td>
+      <td class="right">{% if x.token_hash == s.token_hash %}<span class="badge low">this one</span>{% else %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="revoke_session"><input type="hidden" name="session" value="{{ x.token_hash }}"><button class="btn small">Sign out</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table>
+    <form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="revoke_all"><button class="btn small danger">Sign out everywhere else</button></form>
+  </div>
+  <div class="card"><h3>Trusted networks</h3>
+    <p class="hint">Signing in from anywhere else also needs a code from your email.</p>
+    <table><tbody>{% for l in locations %}<tr><td><code>{{ l.network }}</code><div class="hint">first used {{ l.first_seen|ago }}</div></td>
+      <td class="right"><form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="forget_location"><input type="hidden" name="network" value="{{ l.network }}"><button class="btn small">Remove</button></form></td></tr>{% endfor %}</tbody></table>
+  </div>
+</div>
+{% endblock %}

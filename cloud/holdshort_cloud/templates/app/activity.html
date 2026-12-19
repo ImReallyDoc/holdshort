@@ -1,0 +1,16 @@
+{% extends "app/base.html" %}
+{% block title %}Activity{% endblock %}
+{% block main %}
+<h1>Activity</h1>
+<p class="lede">What agents did across all devices. Secrets are masked before they leave the device.</p>
+<div class="row"><div class="tabs"><a href="?show=important" class="{% if show == 'important' %}on{% endif %}">Important</a><a href="?show=all" class="{% if show == 'all' %}on{% endif %}">Everything</a></div>
+<span class="sp"></span><a class="btn small" href="/app/activity.csv?show={{ show }}">Download CSV</a></div>
+<div class="card">
+  {% if rows %}<table><thead><tr><th>When</th><th>Device</th><th>What</th><th>Details</th></tr></thead><tbody>
+  {% for e in rows %}{% set d = e.detail|fromjson %}<tr>
+    <td class="nowrap muted">{{ e.ts|ago }}</td><td>{{ e.device }}<div class="hint">{{ e.server }}</div></td>
+    <td>{% if e.kind == 'guard' %}<span class="badge {{ 'high' if e.risk == 'high' else 'medium' }}">{{ {'canary': 'tripwire triggered', 'decoy_read': 'decoy opened', 'breaker': 'agent stopped', 'freeze': 'agents frozen', 'unfreeze': 'unfrozen', 'resume': 'agent resumed', 'undo': 'change undone', 'taint_cleared': 'extra care off'}.get(d.event, 'guard') }}</span>{% elif e.kind == 'tamper' %}<span class="badge high">anchor alert</span>{% elif e.kind == 'flag' and e.decision == 'reported' %}<span class="badge high">agent reported a problem</span>{% elif e.kind == 'flag' %}<span class="badge high">hidden instructions</span>{% elif e.decision %}<span class="badge {{ e.decision }}">{{ e.decision }}</span>{% else %}{{ e.kind }}{% endif %} <code>{{ e.tool or '' }}</code></td>
+    <td class="muted">{{ d.reason or (d.reasons or [])|join(', ') or d.problem or '' }}{% if d.snippets %}<div class="mono">“{{ d.snippets[0] }}”</div>{% endif %}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">Nothing to show yet.</p>{% endif %}
+</div>
+{% endblock %}

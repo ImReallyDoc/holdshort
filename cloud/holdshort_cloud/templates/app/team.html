@@ -1,0 +1,18 @@
+{% extends "app/base.html" %}
+{% block title %}Team{% endblock %}
+{% block main %}
+<h1>Team</h1>
+<p class="lede">Owners manage billing and people. Admins approve actions, add devices and edit the policy. Viewers can see everything but change nothing.</p>
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if link %}<div class="ok">Invite created. Send this link to them (it works once, for 7 days):</div><div class="codebox" id="invite">{{ link }}</div><p><button class="btn small" data-copy="invite">Copy</button></p>{% endif %}
+<div class="card"><table><thead><tr><th>Person</th><th>Role</th><th>Two-factor</th><th></th></tr></thead><tbody>
+{% for m in members %}<tr><td>{{ m.email }}</td><td>{{ m.role }}</td><td>{% if m.mfa or m.method == 'totp' %}<span class="badge low">authenticator app</span>{% elif m.method == 'sms' %}<span class="badge low">text message</span>{% else %}<span class="badge low">email code</span>{% endif %}</td>
+<td class="right">{% if role == 'owner' and m.id != user.id %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small danger" name="remove" value="{{ m.id }}">Remove</button></form>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><p></p>
+{% if role == 'owner' %}
+<form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf }}"><h3>Invite someone</h3>
+<div class="grid g2"><div><label>Email</label><input name="email" type="email" required></div>
+<div><label>Role</label><select name="role"><option value="admin">Admin: approves actions, manages devices</option><option value="viewer">Viewer: read only</option><option value="owner">Owner: everything incl. billing</option></select></div></div>
+<p><button class="btn primary">Create invite link</button></p></form>
+{% endif %}
+{% endblock %}

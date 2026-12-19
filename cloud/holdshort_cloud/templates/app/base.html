@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf" content="{{ csrf }}">
+<title>{% block title %}Holdshort{% endblock %} · {{ org.name }}</title>
+<meta name="theme-color" content="#2445d6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Holdshort">
+<link rel="manifest" href="/static/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="stylesheet" href="/static/app.css?v={{ version }}">
+<script src="/static/app.js?v={{ version }}" defer></script>
+</head>
+<body>
+{% set here = request.url.path %}
+<header class="mbar">
+  <a class="logo" href="/app">holdshort<span>.</span></a>
+  <span class="morg">{{ org.name }}</span>
+  <a class="mbell" href="/app/approvals" aria-label="Approvals">{% if pending_count %}<span class="count">{{ pending_count }}</span>{% endif %}
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></a>
+</header>
+<div class="shell">
+  <aside class="side">
+    <a class="logo item" href="/app">holdshort<span>.</span></a>
+    <div class="org">
+      {% if orgs|length > 1 %}
+      <form method="post" action="/app/settings"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="switch">
+        <select name="org" data-autosubmit aria-label="Switch organization">{% for o in orgs %}<option value="{{ o.id }}" {% if o.id == org.id %}selected{% endif %}>{{ o.name }}</option>{% endfor %}</select>
+      </form>
+      {% else %}<b>{{ org.name }}</b>{% endif %}
+      <div class="hint">{{ plan.name }} plan · {{ role }}</div>
+    </div>
+    <a class="item {% if here == '/app' %}on{% endif %}" href="/app">Overview</a>
+    <a class="item {% if here.startswith('/app/approvals') %}on{% endif %}" href="/app/approvals">Approvals {% if pending_count %}<span class="count">{{ pending_count }}</span>{% endif %}</a>
+    <a class="item {% if here.startswith('/app/devices') %}on{% endif %}" href="/app/devices">Devices</a>
+    <a class="item {% if here.startswith('/app/policy') %}on{% endif %}" href="/app/policy">Policy</a>
+    <a class="item {% if here.startswith('/app/activity') %}on{% endif %}" href="/app/activity">Activity</a>
+    <a class="item {% if here.startswith('/app/report') %}on{% endif %}" href="/app/report">Compliance report</a>
+    <a class="item {% if here.startswith('/app/team') %}on{% endif %}" href="/app/team">Team</a>
+    <a class="item {% if here.startswith('/app/billing') %}on{% endif %}" href="/app/billing">Billing</a>
+    <a class="item {% if here.startswith('/app/settings') %}on{% endif %}" href="/app/settings">Settings</a>
+    <div class="bottom">
+      <div class="hint">{{ user.email }}</div>
+      <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn small">Log out</button></form>
+    </div>
+  </aside>
+  <main class="main">{% block main %}{% endblock %}</main>
+</div>
+<nav class="tabbar" aria-label="Main">
+  <a href="/app/approvals" class="{% if here.startswith('/app/approvals') %}on{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 12l2 2 4-4"/><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></svg><span>Approvals</span>{% if pending_count %}<i class="dot">{{ pending_count }}</i>{% endif %}</a>
+  <a href="/app" class="{% if here == '/app' %}on{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12l9-8 9 8"/><path d="M5 10v10h14V10"/></svg><span>Home</span></a>
+  <a href="/app/devices" class="{% if here.startswith('/app/devices') %}on{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span>Devices</span></a>
+  <a href="/app/activity" class="{% if here.startswith('/app/activity') %}on{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Activity</span></a>
+  <a href="/app/settings" class="{% if here.startswith('/app/settings') or here.startswith('/app/policy') or here.startswith('/app/team') or here.startswith('/app/billing') or here.startswith('/app/report') %}on{% endif %}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg><span>More</span></a>
+</nav>
+</body>
+</html>

@@ -1,0 +1,43 @@
+{% extends "app/base.html" %}
+{% block title %}{{ d.name }}{% endblock %}
+{% block main %}
+<p><a href="/app/devices">← Devices</a></p>
+<h1>{{ d.name }}</h1>
+<p class="lede">{{ d.os }} · {{ d.hostname }} · Holdshort {{ d.version }} · last seen {{ d.last_seen|ago }} ·
+  Holdshort files {% if inv.integrity and inv.integrity.status == 'modified' %}<span class="badge high">modified</span>{% elif inv.integrity and inv.integrity.status == 'ok' %}<span class="badge low">intact</span>{% else %}unchecked{% endif %} ·
+  tripwires {% if inv.guard and inv.guard.canaries %}<span class="badge low">{{ inv.guard.canaries }} armed</span>{% else %}<span class="hint">none planted (run <code>holdshort canary plant</code>)</span>{% endif %} ·
+  audit trail {% if d.chain_ok == 0 %}<span class="badge high">gap or edit found</span>{% elif d.chain_ok == 1 %}<span class="badge low">verified</span>{% else %}not started{% endif %}</p>
+{% set lf = inv.frozen %}
+{% if d.frozen or org.frozen or lf %}
+<div class="card freeze-on"><h3>AI agents are frozen on this device</h3>
+  <p>{{ d.frozen_reason or (org.frozen and org.frozen_reason) or (lf and lf.reason) }}{% if lf and lf.source %} <span class="muted">({{ lf.source }})</span>{% endif %}</p>
+  {% if role in ('owner','admin') and not org.frozen %}<form method="post" action="/app/unfreeze"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="scope" value="{{ d.id }}">
+  {% if lf %}<label class="check"><input type="checkbox" name="clear_local" value="1"> I've investigated: also lift the freeze this device raised itself</label>{% endif %}
+  <button class="btn">Unfreeze this device</button></form>{% endif %}
+</div><p></p>
+{% elif role in ('owner','admin') %}
+<form method="post" action="/app/freeze" class="killswitch"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="scope" value="{{ d.id }}"><button class="btn danger">Freeze this device's agents</button></form><p></p>
+{% endif %}
+<div class="grid g2">
+  <div class="card"><h3>AI apps on this device</h3>
+    {% set ns = namespace(n=0) %}{% for a in inv.apps or [] %}{% set ns.n = ns.n + a.servers|length %}{% endfor %}
+    {% if ns.n %}<table><tbody>{% for a in inv.apps %}{% for s in a.servers %}
+      <tr><td>{{ a.app }}</td><td><code>{{ s.name }}</code></td><td>{% if s.protected %}<span class="badge low">protected</span>{% else %}<span class="badge high">not protected</span>{% endif %}</td></tr>
+    {% endfor %}{% endfor %}</tbody></table>{% elif inv.apps %}<p class="muted">{{ inv.apps|map(attribute='app')|join(', ') }} found, with no tool connections set up yet. Nothing to protect until one is added.</p>{% else %}<p class="muted">Not reported yet.</p>{% endif %}</div>
+  <div class="card"><h3>Tools its agents can use</h3>
+    {% if inv.tools %}<table><tbody>{% for t in inv.tools %}
+      <tr><td class="muted">{{ t.server }}</td><td><code>{{ t.name }}</code></td><td><span class="badge {{ t.risk }}">{{ t.risk }}</span>{% if t.changed %} <span class="badge high">changed</span>{% endif %}</td></tr>
+    {% endfor %}</tbody></table>{% else %}<p class="muted">Appears after the first agent session.</p>{% endif %}</div>
+</div><p></p>
+<div class="card"><h3>Recent activity</h3>
+  {% if events %}<table><tbody>{% for e in events %}<tr><td class="nowrap muted">{{ e.ts|ago }}</td><td>{% if e.kind == 'guard' %}{{ {'canary': 'tripwire triggered', 'decoy_read': 'decoy opened', 'breaker': 'agent stopped', 'freeze': 'frozen', 'unfreeze': 'unfrozen', 'resume': 'resumed', 'undo': 'change undone', 'taint_cleared': 'extra care off'}.get((e.detail|fromjson).event, 'guard') }}{% elif e.kind == 'flag' and e.decision == 'reported' %}agent reported a problem{% else %}{{ {'snapshot': 'undo point', 'tamper': 'anchor alert', 'call': 'action', 'flag': 'hidden instructions', 'result': 'finished', 'list': 'tools loaded', 'info': 'status', 'warn': 'setup problem'}.get(e.kind, e.kind) }}{% endif %}</td><td><code>{{ e.tool or '' }}</code></td>
+    <td>{% if e.decision %}<span class="badge {{ e.decision }}">{{ e.decision }}</span>{% endif %}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">No activity yet.</p>{% endif %}
+</div><p></p>
+{% if role in ('owner','admin') %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger">Remove this device</button>
+<span class="hint">Its access is cut off immediately. Run <code>holdshort disconnect</code> on the device to clean up.</span></form>
+{% endif %}
+{% endblock %}

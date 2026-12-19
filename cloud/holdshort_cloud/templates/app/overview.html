@@ -1,0 +1,48 @@
+{% extends "app/base.html" %}
+{% block title %}Overview{% endblock %}
+{% block main %}
+<h1>Overview</h1>
+<p class="lede">Last 7 days across every device in {{ org.name }}.</p>
+{% if org.frozen %}
+<div class="card freeze-on"><h3>All AI agents are frozen</h3>
+  <p>{{ org.frozen_reason }}. Every protected device is refusing agent actions until you lift this.</p>
+  {% if role in ('owner','admin') %}<form method="post" action="/app/unfreeze"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="scope" value="all"><label class="check"><input type="checkbox" name="clear_local" value="1"> also lift freezes devices raised themselves (canaries, circuit breakers)</label>
+  <button class="btn">Unfreeze (asks you to confirm it's you)</button></form>{% endif %}
+</div><p></p>
+{% elif role in ('owner','admin') %}
+<form method="post" action="/app/freeze" class="killswitch"><input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="scope" value="all">
+  <button class="btn danger">Freeze all AI agents</button>
+  <span class="hint">Something feels wrong? One tap stops every agent on every device within about 15 seconds. Nothing is lost; you can unfreeze.</span>
+</form>
+{% endif %}
+{% if stats.frozen_devices and not org.frozen %}<div class="err">{{ stats.frozen_devices }} device{{ 's' if stats.frozen_devices != 1 }} frozen (a canary, circuit breaker or an admin). <a href="/app/devices">See which →</a></div>{% endif %}
+{% if pending_count %}<div class="err">{{ pending_count }} action{{ 's' if pending_count != 1 }} waiting for approval. <a href="/app/approvals">Review now →</a></div>{% endif %}
+{% if welcome or stats.devices == 0 %}
+<div class="card">
+  <h3>Welcome. Three steps and you're protected.</h3>
+  <ol>
+    <li><a href="/app/policy">Pick your industry</a> so Holdshort starts with the right rules (you can change them anytime).</li>
+    <li><a href="/app/devices">Add your first computer</a>: paste one line, done in under a minute.</li>
+    <li>Keep <a href="/app/approvals">Approvals</a> open on your phone. Add it to your home screen for one-tap access.</li>
+  </ol>
+</div><p></p>
+{% endif %}
+<div class="stats">
+  <div class="card stat"><div class="n">{{ stats.devices }}</div><div class="l">devices protected ({{ stats.online }} online)</div></div>
+  <div class="card stat"><div class="n">{{ stats.actions }}</div><div class="l">agent actions checked</div></div>
+  <div class="card stat"><div class="n">{{ stats.blocked }}</div><div class="l">risky actions blocked</div></div>
+  <div class="card stat"><div class="n">{{ stats.flags }}</div><div class="l">hidden-instruction attacks caught</div></div>
+  <div class="card stat"><div class="n">{{ stats.tamper }}</div><div class="l">attempts to remove Holdshort</div></div>
+  <div class="card stat"><div class="n">{{ stats.guard }}</div><div class="l">tripwires and emergency stops</div></div>
+</div>
+<div class="card">
+  <h3>Recent important events</h3>
+  {% if recent %}<table><tbody>
+  {% for e in recent %}<tr><td class="nowrap muted">{{ e.ts|ago }}</td><td>{{ e.device }}</td>
+    <td>{% set ev = (e.detail|fromjson).event %}{% if e.kind == 'guard' %}<span class="badge high">{{ {'canary': 'tripwire triggered', 'breaker': 'agent stopped', 'freeze': 'agents frozen'}.get(ev, 'guard') }}</span>{% elif e.kind == 'tamper' %}<span class="badge high">anchor alert</span>{% elif e.kind == 'flag' %}<span class="badge high">attack flagged</span>{% else %}<span class="badge {{ e.decision }}">{{ e.decision }}</span>{% endif %} <code>{{ e.tool or '' }}</code></td>
+    <td class="muted">{{ (e.detail|fromjson).reason or ((e.detail|fromjson).reasons or [])|join(', ') }}</td></tr>{% endfor %}
+  </tbody></table>{% else %}<p class="muted">Nothing yet. Events appear here as soon as a protected device's agents start working.</p>{% endif %}
+</div>
+{% endblock %}

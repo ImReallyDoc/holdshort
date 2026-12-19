@@ -1,0 +1,7 @@
+{% extends "app/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block main %}
+<h1>{{ title }}</h1>
+<p class="lede">{{ message }}</p>
+{% if link %}<a class="btn primary" href="{{ link }}">Continue</a>{% endif %}
+{% endblock %}

@@ -1,0 +1,21 @@
+{% extends "app/base.html" %}
+{% block title %}Billing{% endblock %}
+{% block main %}
+<h1>Billing</h1>
+<p class="lede">You're on <b>{{ plan.name }}</b>, using {{ used }} of {{ plan.devices }} devices.{% if org.sub_status and org.sub_status not in ('active','trialing') %} Subscription status: <b>{{ org.sub_status }}</b>.{% endif %}</p>
+{% if done %}<div class="ok">Thanks! Your plan updates as soon as the payment is confirmed (usually seconds).</div>{% endif %}
+{% if error %}<div class="err">{{ error }}</div>{% endif %}
+{% if not billing_on %}<div class="card muted">Billing isn't configured on this server{% if not org.stripe_customer %} (self-hosted or development mode){% endif %}.</div><p></p>{% endif %}
+<div class="grid g3">
+{% for key, p in plans.items() %}
+  <div class="card price {% if key == plan.key %}featured{% endif %}">
+    <h3>{{ p.name }}</h3><div class="amt">{% if p.price %}${{ p.price }}<span class="hint"> /device/month</span>{% else %}$0{% endif %}</div>
+    <ul>{% for f in p.features %}<li>{{ f }}</li>{% endfor %}</ul>
+    {% if key == plan.key %}<span class="badge low">Current plan</span>
+    {% elif p.price and role == 'owner' and billing_on %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn primary block" name="plan" value="{{ key }}">Choose {{ p.name }}</button></form>{% endif %}
+  </div>
+{% endfor %}
+</div>
+{% if org.stripe_customer and role == 'owner' and billing_on %}<p></p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" name="portal" value="1">Manage payment method, invoices or cancel</button></form>{% endif %}
+{% endblock %}

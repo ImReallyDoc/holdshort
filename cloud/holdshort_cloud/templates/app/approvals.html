@@ -1,0 +1,18 @@
+{% extends "app/base.html" %}
+{% block title %}Approvals{% endblock %}
+{% block main %}
+<h1>Approvals</h1>
+<p class="lede">Read what the agent wants to do, then tap. No answer means no.</p>
+<div class="install-hint hidden" id="install-hint">
+  <b>Get Holdshort on your home screen</b>
+  <span class="hint" id="install-text">Install it like an app for one-tap approvals.</span>
+  <div class="row"><button class="btn primary small" id="install-btn">Install</button><button class="btn small" id="alerts-btn">Turn on alerts</button></div>
+</div>
+<div id="live-approvals"><div class="card muted">Loading…</div></div>
+<div class="card">
+  <h3>Recent decisions</h3>
+  {% if decided %}<table><tbody>{% for a in decided %}<tr><td class="nowrap muted">{{ a.created|ago }}</td><td>{{ a.device }}</td><td><code>{{ a.tool }}</code></td>
+  <td><span class="badge {{ a.status }}">{{ a.status }}</span></td><td class="muted">{{ a.who or ('device dashboard' if a.status in ('approved','denied') else '') }}</td></tr>{% endfor %}</tbody></table>
+  {% else %}<p class="muted">None yet.</p>{% endif %}
+</div>
+{% endblock %}

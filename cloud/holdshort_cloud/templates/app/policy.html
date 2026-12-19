@@ -1,0 +1,50 @@
+{% extends "app/base.html" %}
+{% block title %}Policy{% endblock %}
+{% block main %}
+<h1>Policy</h1>
+<p class="lede">One set of rules for every device. Version {{ p.version }}, saved {{ p.created|ago }}. Devices pick up changes within a minute, signed with quantum-safe signatures.</p>
+{% if error %}<div class="err">{{ error }}</div>{% endif %}{% if saved %}<div class="ok">Saved as version {{ p.version }}. Devices will update within a minute.</div>{% endif %}
+{% if scheduled %}<div class="err"><b>Scheduled, not applied yet.</b> These changes loosen protection, so they take effect in {{ delay|int }} hours and every owner and admin has been emailed: {{ scheduled|join('; ') }}.</div>{% endif %}
+{% for pp in pending %}<div class="card approval"><b>Loosening scheduled by {{ pp.who }}</b>, takes effect {{ pp.effective|when }} unless someone cancels it.
+  <ul>{% for r in pp.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+  {% if role in ('owner','admin') %}<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger" name="cancel_pending" value="{{ pp.id }}">Cancel this change</button></form>{% endif %}</div>{% endfor %}
+{% set editable = role in ('owner','admin') %}
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <h3>Start from your industry</h3>
+  <div class="row"><select name="template" aria-label="Industry">{% for k, t in templates_list.items() %}<option value="{{ k }}" {% if st.template == k %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select>
+  {% if editable %}<button class="btn" name="apply_template" value="1">Use this starting point</button>{% endif %}</div>
+  <p class="hint">{{ templates_list[st.template].about }}</p>
+</form><p></p>
+<form method="post" class="card">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="template" value="{{ st.template }}">
+  <h3>The basics</h3>
+  <label>Actions that delete, send, pay, publish or run commands</label>
+  <select name="high">{% for v, l in [('ask','Ask a person first (recommended)'),('deny','Always block'),('allow','Allow (not recommended)')] %}<option value="{{ v }}" {% if st.high == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <label>Actions that change files or reach the internet</label>
+  <select name="medium">{% for v, l in [('allow','Allow and log'),('ask','Ask a person first'),('deny','Always block')] %}<option value="{{ v }}" {% if st.medium == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <label>When content contains hidden instructions</label>
+  <select name="injection">{% for v, l in [('warn','Warn the agent and log it'),('block','Withhold the content (strictest)'),('log','Only log it')] %}<option value="{{ v }}" {% if st.injection == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <div class="grid g2">
+    <div><label>Company email domain</label><input name="email_domain" value="{{ st.email_domain }}" placeholder="yourcompany.com"></div>
+    <div><label>Email leaving the company</label>
+      <select name="outside_email">{% for v, l in [('ask','Ask a person first'),('deny','Always block'),('allow','Treat like any email')] %}<option value="{{ v }}" {% if st.outside_email == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div><label>Seconds to wait for an answer</label><input name="timeout" type="number" min="15" max="3600" value="{{ st.timeout }}"></div>
+    <div><label>Days to keep activity on devices</label><input name="retention" type="number" min="1" max="3650" value="{{ st.retention }}"></div>
+  </div>
+  <h3>Your own rules</h3>
+  <p class="hint">Match tools by name with * wildcards, for example <code>*deploy*</code> or <code>send_email</code>. Rules are checked in order; the first match wins.</p>
+  <table class="rules"><thead><tr><th>Tool</th><th>Connection</th><th>Action</th><th></th></tr></thead><tbody id="rules-body">
+  {% for r in st.rules %}<tr><td><input name="rule_tool" value="{{ r.tool }}"></td><td><input name="rule_server" value="{{ r.server }}"></td>
+    <td><select name="rule_action">{% for v in ['ask','deny','allow'] %}<option value="{{ v }}" {% if r.action == v %}selected{% endif %}>{{ v }}</option>{% endfor %}</select></td>
+    <td><button class="btn small" data-remove-rule>Remove</button></td></tr>{% endfor %}
+  </tbody></table>
+  <template id="rule-template"><tr><td><input name="rule_tool" placeholder="*refund*"></td><td><input name="rule_server" value="*"></td>
+    <td><select name="rule_action"><option>ask</option><option>deny</option><option>allow</option></select></td><td><button class="btn small" data-remove-rule>Remove</button></td></tr></template>
+  {% if editable %}<p><button class="btn small" id="add-rule">+ Add rule</button></p>
+  <p><button class="btn primary">Save and send to all devices</button></p>{% else %}<p class="hint">Only owners and admins can change the policy.</p>{% endif %}
+  <p class="hint">Making the policy stricter applies instantly. Making it looser asks you to confirm it's you, waits {{ delay|int }} hours, and emails every owner and admin so a stolen login can't quietly switch protection off.</p>
+  <p class="hint">Always on, can't be turned off: Holdshort blocks agents from touching its own files or your AI apps' settings, and holds dangerous commands (like deleting everything or reading SSH keys) for approval.</p>
+</form><p></p>
+<details class="card"><summary>See the policy file devices receive</summary><div class="codebox">{{ p.toml }}</div></details>
+{% endblock %}
