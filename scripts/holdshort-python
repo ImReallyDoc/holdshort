@@ -1,0 +1,15 @@
+#!/bin/sh
+# Prints the path of a Python 3.11+ for the Holdshort plugin, remembering the answer so later calls are instant.
+# Exit code 1 (and nothing printed) when there isn't one.
+DATA="${CLAUDE_PLUGIN_DATA:-$HOME/.holdshort}"
+PY=""
+[ -r "$DATA/python" ] && read -r PY < "$DATA/python"
+if [ -n "$PY" ] && [ -x "$PY" ]; then printf '%s\n' "$PY"; exit 0; fi
+for c in python3.14 python3.13 python3.12 python3.11 python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+  p="$(command -v "$c" 2>/dev/null)" || continue
+  if "$p" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+    mkdir -p "$DATA" 2>/dev/null && printf '%s\n' "$p" > "$DATA/python" 2>/dev/null
+    printf '%s\n' "$p"; exit 0
+  fi
+done
+exit 1

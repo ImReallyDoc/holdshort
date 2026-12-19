@@ -1,0 +1,15 @@
+#!/bin/sh
+# Claude Code runs this before and after every action when the Holdshort plugin is enabled.
+# It hands the action to Holdshort (bundled in this plugin; nothing else to install).
+# Always started as `sh holdshort-hook`, so it works even where the file lost its executable flag.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${CLAUDE_PLUGIN_ROOT:-$(dirname "$HERE")}"
+PY="$(sh "$HERE/holdshort-python")" || {
+  echo "Holdshort needs Python 3.11 or newer and didn't find one, so this action was NOT checked. Install Python (macOS: brew install python) and start a new session." >&2
+  exit 1
+}
+# -P: never import from the project folder. The plugin's own folder is added by hand instead.
+HOLDSHORT_PLUGIN_ROOT="$ROOT" exec "$PY" -P -c 'import os, sys
+sys.path.insert(0, os.environ["HOLDSHORT_PLUGIN_ROOT"])
+from holdshort.hooks import plugin_main
+sys.exit(plugin_main(sys.argv[1]))' "${1:-claude-code}"

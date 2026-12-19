@@ -1,0 +1,11 @@
+#!/bin/sh
+# The `holdshort` command for people who installed the plugin only (no pip install):
+#   sh scripts/holdshort dashboard | log | undo | doctor | freeze ...
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="${CLAUDE_PLUGIN_ROOT:-$(dirname "$HERE")}"
+PY="$(sh "$HERE/holdshort-python")" || { echo "Holdshort needs Python 3.11 or newer (macOS: brew install python)." >&2; exit 1; }
+HOLDSHORT_PLUGIN_ROOT="$ROOT" exec "$PY" -P -c 'import os, sys
+sys.path.insert(0, os.environ["HOLDSHORT_PLUGIN_ROOT"])
+sys.argv[0] = "holdshort"
+from holdshort.cli import main
+sys.exit(main())' "$@"
