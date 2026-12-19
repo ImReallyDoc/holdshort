@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "holdshort-cloud"
+version = "0.8.2"
+description = "Holdshort Cloud: manage Holdshort across every computer and server in your business."
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+dependencies = [
+    "holdshort[cloud]>=0.8.2",
+    "starlette>=0.37",
+    "uvicorn>=0.30",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+]
+
+[project.scripts]
+holdshort-cloud = "holdshort_cloud.__main__:main"
+
+[tool.setuptools]
+packages = ["holdshort_cloud"]
+
+[tool.setuptools.package-data]
+holdshort_cloud = ["templates/**/*", "static/*", "installers/*"]
