@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "holdshort"
+version = "0.12.0"
+description = "A seatbelt for AI agents: approvals, audit log and prompt-injection tripwires for MCP tools."
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+authors = [{name = "Julian Phillips"}]
+dependencies = []   # standard library only, on purpose: less to trust
+
+[project.optional-dependencies]
+cloud = ["cryptography>=50"]
+dev = ["pytest", "mcp", "cryptography>=50", "starlette", "uvicorn", "jinja2", "python-multipart", "httpx"]
+
+[project.scripts]
+holdshort = "holdshort.cli:main"
+belay = "holdshort.cli:main"       # the old name, kept so nothing that calls it breaks
+
+[tool.setuptools]
+packages = ["holdshort", "belay"]
+
+[tool.setuptools.package-dir]
+belay = "compat/belay"      # a forwarding address for installs made under the old name
+
+[tool.setuptools.package-data]
+holdshort = ["dashboard.html", "_manifest.json", "hardening/*"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "compat"]   # tests import helpers from each other as tests.<module>
