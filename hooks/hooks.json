@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/holdshort-hook\" claude-code",
+            "timeout": 3700,
+            "statusMessage": "Holdshort is checking this action"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/holdshort-hook\" claude-code",
+            "timeout": 60
+          }
+        ]
+      }
+    ]
+  }
+}
