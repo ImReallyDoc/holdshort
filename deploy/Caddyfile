@@ -1,0 +1,7 @@
+{$HOLDSHORT_DOMAIN} {
+	encode gzip
+	reverse_proxy holdshort:8000
+	tls {
+		protocols tls1.2 tls1.3
+	}
+}

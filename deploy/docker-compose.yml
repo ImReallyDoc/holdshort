@@ -1,0 +1,46 @@
+# Self-host Holdshort Cloud with automatic HTTPS.
+#   1. Point a DNS name (e.g. holdshort.yourcompany.com) at this server.
+#   2. Set HOLDSHORT_DOMAIN below (or in a .env file next to this one).
+#   3. docker compose up -d
+# Caddy gets and renews the TLS certificate and uses hybrid post-quantum key
+# exchange (X25519 + ML-KEM-768) with modern browsers and Holdshort agents.
+services:
+  holdshort:
+    build: ..
+    restart: unless-stopped
+    environment:
+      HOLDSHORT_PUBLIC_URL: https://${HOLDSHORT_DOMAIN:?set HOLDSHORT_DOMAIN}
+      HOLDSHORT_SELF_HOSTED: "1"
+      HOLDSHORT_TRUSTED_PROXIES: "*"   # safe here: the app port is only reachable through Caddy
+      # Billing (optional, for running Holdshort as a paid service):
+      # Email (required for sign-in codes and alerts): any SMTP provider (Postmark, SES, Mailgun, Google Workspace...)
+      # SMTP_HOST: smtp.postmarkapp.com
+      # SMTP_PORT: "587"
+      # SMTP_USER: ...
+      # SMTP_PASSWORD: ...
+      # SMTP_FROM: "Holdshort <security@yourcompany.com>"
+      # Text-message codes (optional): TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM
+      # HOLDSHORT_HIBP: "1"                  # refuse passwords found in public breaches
+      # HOLDSHORT_LOOSEN_DELAY_HOURS: "24"   # how long policy loosening waits
+      # STRIPE_SECRET_KEY: sk_live_...
+      # STRIPE_WEBHOOK_SECRET: whsec_...
+      # STRIPE_PRICE_TEAM: price_...
+      # STRIPE_PRICE_BUSINESS: price_...
+    # Email, text-message and billing settings go in holdshort.env next to this file (see holdshort.env.example).
+    env_file:
+      - path: holdshort.env
+        required: false
+    volumes:
+      - holdshort-data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      HOLDSHORT_DOMAIN: ${HOLDSHORT_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+volumes:
+  holdshort-data:
+  caddy-data:
