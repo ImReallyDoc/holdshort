@@ -365,6 +365,14 @@ def _file_text(p: Path) -> str | None:
         return None
 
 
+def _mark(v: "shell.Verdict", name: str, text: str) -> None:
+    """Remember that this command runs this file, as it reads right now. Strict mode asks about each version once."""
+    import hashlib
+    entry = "file:" + hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:20] + ":" + name[:80]
+    if entry not in v.versions and len(v.versions) < 16:
+        v.versions.append(entry)
+
+
 def _take(v: "shell.Verdict", sub: "shell.Verdict", label: str) -> None:
     v.kinds |= sub.kinds
     v.destinations |= sub.destinations
@@ -391,6 +399,7 @@ def _read_scripts(v: "shell.Verdict", where: str, start: int = 0) -> None:
         if text is None:
             continue
         seen.add(key)
+        _mark(v, p.name, text)
         sub, more = _read_file(prog, p, text, where)
         _take(v, sub, f"a file that {via} loads ({p.name})" if via else f"the script it runs ({p.name})")
         if depth < 3:
@@ -731,6 +740,7 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             files = [({"rake": "ruby"}.get(prog, "python3"), _abs(n, folder)) for n in
                      {"rake": ("Rakefile", "rakefile", "Rakefile.rb"), "fab": ("fabfile.py",), "doit": ("dodo.py",)}.get(prog, ("tasks.py",))]
         for label, text in steps[:12]:
+            _mark(v, label, text)
             sub = shell.analyze(text, SELF, _depth=1)
             _script_args(text, folder, sub)
             before = len(v.scripts)
@@ -863,6 +873,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
                             destinations=set(v.destinations), critical=v.risk == "critical", learn=learn,
                             packages=sorted(v.packages),
                             programs=["prog:" + u for u in v.unknown[:12]],
+                            ran_files=list(v.versions),
                             **_trail(cmd, where, v),
                             routine=[h for h, _ in routine]),
                       where, [_abs(p, where) for p in v.paths])
@@ -1199,6 +1210,8 @@ def after(agent: str, action: Action, response, session: str, store: Store, poli
         store.add_destinations(set(action.info["packages"]), "installed")     # it ran, so next time this package isn't new
     if action.info.get("programs"):
         store.add_destinations(set(action.info["programs"]), "ran")           # strict mode asks about a program once
+    if action.info.get("ran_files") and proxy._strict(proxy.policy.guard):
+        store.add_destinations(set(action.info["ran_files"]), "ran")              # ... and about each version of a file once
     if action.info.get("fetched") or action.info.get("starts") or action.info.get("clones"):
         # It ran, so a person or policy allowed it. (When the app asked the question itself, this is where we learn the answer.)
         known = set(store.fetched()) if action.info.get("starts") else set()

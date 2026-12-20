@@ -65,7 +65,8 @@ memory_hours = 24      # how long Holdshort remembers (as hashes only) what agen
 new_destinations = "ask"   # first time sending to an address or domain: ask | allow
 new_packages = "ask"       # first time installing a package by name (npm install x, pip install x, npx x): ask | allow
 unknown_programs = "owner" # strict mode: a program Holdshort has no rule for is held the first time it runs, then
-                           # remembered. "owner": you switch it with `holdshort strict on|off`. "ask" | "allow" force it
+                           # remembered; so is each new version of a script or project step an agent runs.
+                           # "owner": you switch it with `holdshort strict on|off`. "ask" | "allow" force it
 trusted_destinations = []  # e.g. ["yourcompany.com"]: never counted as new, copied text may go there
 untrusted = []         # extra sources to treat as outside content, e.g. ["postgres/query", "crm/*"]
 trusted_sources = []   # sources that are NOT outside content for you, e.g. ["notion/*"]

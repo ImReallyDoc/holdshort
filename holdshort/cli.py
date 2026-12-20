@@ -695,7 +695,8 @@ def cmd_strict(a) -> int:
         return 1
     st.strict(a.state == "on")
     st.log("holdshort", "guard", None, "strict", None, {"event": f"strict mode {a.state}", "by": "command"})
-    print(f"Strict mode is {a.state}." + (" Programs your agents already ran through Holdshort are known and won't be asked about."
+    print(f"Strict mode is {a.state}." + (" Programs your agents already ran through Holdshort are known and won't be asked about.\n"
+                                          "A script or project step is asked about the first time it runs as it reads now, and again if it changes."
                                           if a.state == "on" else ""))
     return 0
 
@@ -915,7 +916,7 @@ def cmd_doctor(a) -> int:
     pilot = g.get("autopilot", "owner") if isinstance(g.get("autopilot", "owner"), bool) else st.autopilot()
     mode = g.get("unknown_programs", "owner")
     print(f"  strict mode is {'on' if (mode == 'ask' or (mode == 'owner' and st.strict())) else 'off'}"
-          " (hold programs Holdshort has no rule for: holdshort strict on)")
+          " (hold programs Holdshort has no rule for, and each new version of a file an agent runs: holdshort strict on)")
     print(f"  autopilot is {'on' if pilot else 'off'}; {routine} routine command{'s' if routine != 1 else ''}"
           + ("" if routine else " (`holdshort learn` finds them in your history)"))
     care = st.guard_state("device")["tainted_until"] - time.time()

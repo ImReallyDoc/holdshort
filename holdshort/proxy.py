@@ -397,6 +397,11 @@ class Proxy:
             if strange:
                 reasons.append("first time running " + ", ".join(strange[:3]) + " (strict mode: Holdshort has no rule for "
                                + ("it" if len(strange) == 1 else "them") + ")")
+        if info.get("ran_files") and self._strict(g):             # ... and so is a file, each time its contents are new
+            unread = [f.split(":", 2)[2] for f in info.get("ran_files") or [] if not self.store.known_destination(f)]
+            if unread:
+                reasons.append("first time running " + ", ".join(unread[:3]) + (" as it reads now" if len(unread) == 1 else " as they read now")
+                               + " (strict mode: reading a file cannot show everything it will do)")
         st = self.store.guard_state(self.scope)
         left = st["tainted_until"] - time.time()
         # Edits are covered by undo, so they flow; sending, deleting and high-risk actions wait.

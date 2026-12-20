@@ -46,6 +46,7 @@ class Verdict:
     ai_home: str = ""                                   # HOME or CLAUDE_CONFIG_DIR set in front of the command being read
     unknown: list = field(default_factory=list)         # programs Holdshort has no rule for ("frobnicate"), for strict mode
     touches: list = field(default_factory=list)         # files a script it runs writes to, where the file name matters ("~/.zshrc")
+    versions: list = field(default_factory=list)        # each file or project step it runs, with a fingerprint of its contents
 
     def add(self, risk: str, reason: str | None = None, *kinds: str) -> None:
         if ORDER[risk] > ORDER[self.risk]:

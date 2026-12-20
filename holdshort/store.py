@@ -373,7 +373,8 @@ class Store:
         return bool(self._get("autopilot"))
 
     def strict(self, on: bool | None = None) -> bool:
-        """The owner's switch for strict mode: hold a program Holdshort has no rule for, the first time it runs."""
+        """The owner's switch for strict mode: hold a program Holdshort has no rule for the first time it runs, and a file
+        an agent runs the first time it is seen with its current contents."""
         if on is not None:
             self._set("strict", bool(on))
         return bool(self._get("strict"))
