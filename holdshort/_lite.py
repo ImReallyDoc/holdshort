@@ -140,3 +140,70 @@ class later:
     def __getattr__(self, attr):
         import importlib
         return getattr(importlib.import_module(self._name), attr)
+
+
+# ---- reading text and settings files the way the programs that own them do -----------------------------------------
+def decode(data: bytes) -> str:
+    """Bytes of a text file as text. Windows tools often save UTF-8 with a mark in front, or UTF-16; a file read
+    as plain UTF-8 then looks like nothing (and its JSON does not parse), while the program it belongs to reads it fine."""
+    if data[:3] == b"\xef\xbb\xbf":
+        return data[3:].decode("utf-8", "replace")
+    if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return data.decode("utf-16", "replace")
+    if len(data) >= 4 and data[1:2] == b"\x00" and data[3:4] == b"\x00" and data[0:1] != b"\x00" and data[2:3] != b"\x00":
+        return data.decode("utf-16-le", "replace")
+    return data.decode("utf-8", "replace")
+
+
+def strip_jsonc(text: str) -> str:
+    """JSON with // and /* */ comments and trailing commas (what several apps accept in their settings) as plain JSON."""
+    out, i, n, in_str = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if in_str:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 1
+            elif c == '"':
+                in_str = False
+        elif c == '"':
+            in_str = True
+            out.append(c)
+        elif c == "/" and text[i + 1:i + 2] == "/":
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+            continue
+        elif c == "/" and text[i + 1:i + 2] == "*":
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            continue
+        else:
+            out.append(c)
+        i += 1
+    return re.sub(r",(\s*[}\]])", r"\1", "".join(out))
+
+
+def loads_loose(text: str):
+    """(value, loose): parse JSON; `loose` is True when it only parsed after comments or trailing commas were dropped."""
+    import json
+    text = text.lstrip("\ufeff")
+    try:
+        return json.loads(text), False
+    except ValueError as first:
+        try:
+            return json.loads(strip_jsonc(text)), True
+        except ValueError:
+            raise first from None
+
+
+def read_json(path) -> tuple[object, bool]:
+    """A settings file as (value, loose). An empty or missing file is {}."""
+    from pathlib import Path
+    p = Path(path)
+    if not p.exists():
+        return {}, False
+    text = decode(p.read_bytes())
+    if not text.strip():
+        return {}, False
+    return loads_loose(text)

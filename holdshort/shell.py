@@ -250,6 +250,46 @@ def _is_temp(target: str, v: Verdict) -> bool:
     return bool(m) and m.group(1) in v.temps
 
 
+_BIDI = rx("[\u202a-\u202e\u2066-\u2069]")       # characters that make text display in a different order than it runs
+_NO_PYTHON = rx(r"\b(?:brew|apt|apt-get|aptitude|dnf|yum|pacman|zypper|apk|port|choco|winget|scoop|conda|mamba|micromamba|asdf|mise)\b"
+                r"[^;&|\n]*\b(?:uninstall|remove|purge|autoremove|erase|del)\b[^;&|\n]*(?<![\w./-])python(?:@?[\d.]+)?(?![\w.@-])"
+                r"|\b(?:pyenv|uv\s+python)\s+uninstall\b", re.I)
+_SELF_RULES: dict = {}
+
+
+def _self_rules(self_names: tuple[str, ...]):
+    built = _SELF_RULES.get(self_names)
+    if built is None:
+        n = "(?:" + "|".join(re.escape(x) for x in self_names) + ")"
+        gap = r"[^;&|\n]*"
+        first = r"(?:^|[;&|\n({]|\$\(|`)[ \t]*(?:(?:sudo|doas|command|exec|nohup)[ \t]+)*"       # where a command starts
+        built = _SELF_RULES[self_names] = (
+            # stopping its running programs: the dashboard that shows approval cards, the watchdog, the proxies
+            re.compile(rf"{first}(?:pkill|killall|taskkill|skill|kill|Stop-Process|launchctl\s+(?:kill|bootout|remove|unload|stop|disable)|"
+                       rf"systemctl\s+(?:--user\s+)?(?:stop|kill|disable|mask))\b{gap}\b{n}\b", re.I),
+            re.compile(rf"\b(?:pgrep|pidof|ps|lsof|Get-Process)\b[^;&\n]*\b{n}\b[^;&\n]*\|\s*(?:sudo\s+)?(?:xargs\s+(?:-\S+\s+)*)?"
+                       rf"(?:sudo\s+)?(?:kill|Stop-Process)\b", re.I),
+            # taking it out, or putting something else in its place, through a package manager (`python3 -m pip` included)
+            re.compile(rf"\b(?:pip[\d.]*|pipx|uv|conda|mamba|poetry|pdm|brew|easy_install)\b{gap}\b(?:uninstall|remove)\b{gap}(?<![\w./-]){n}\b", re.I),
+            re.compile(rf"\b(?:pip[\d.]*|pipx|uv|easy_install)\b{gap}\b(?:install|inject|upgrade|reinstall)\b{gap}{n}", re.I),
+        )
+    return built
+
+
+def _self_defence(bare: str, text: str, v: "Verdict", self_names: tuple[str, ...]) -> None:
+    """Things that take the safety layer itself away without naming one of its own commands."""
+    low = text.lower()
+    if any(n in low for n in self_names):           # the patterns are only built for a line that names it
+        stop, stop_piped, remove, replace = _self_rules(self_names)
+        # the name of what to stop is often in quotes (pkill -f "holdshort watch"), so those two read the line as written
+        if stop.search(text) or stop_piped.search(text) or remove.search(bare) or replace.search(bare):
+            v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
+    if ("python" in low or "pyenv" in low) and _NO_PYTHON.search(bare):
+        v.add("high", "removes Python, which Holdshort itself runs on", "destructive")
+    if not text.isascii() and _BIDI.search(text):
+        v.add("high", "contains hidden characters that make it display differently from what it runs")
+
+
 def analyze(command: str, self_names: tuple[str, ...] = ("holdshort",), _depth: int = 0, _temps: frozenset = frozenset()) -> Verdict:
     """Judge one command line. `self_names` are this product's own commands, which agents may not run to switch it off."""
     v = Verdict()
@@ -280,6 +320,7 @@ def analyze(command: str, self_names: tuple[str, ...] = ("holdshort",), _depth: 
         if pattern.search(text):
             v.add(risk, why, kind)
             v.destinations |= _hosts(text.split())
+    _self_defence(bare, text, v, self_names)
     if HIDES_TRACKS.search(text):
         v.add("medium", "turns off the shell's history (hides what was run)")
     if _depth > 4:
@@ -343,6 +384,9 @@ _BROWSER_STORE = rx(r"(Chrome|Chromium|BraveSoftware|Brave-Browser|Microsoft Edg
 # bad action turns into every future session doing something the person never asked for.
 AGENT_RULES = rx(r"(?:^|[\s/\\=:('\"])(CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|"
                          r"copilot-instructions\.md|\.clinerules)(?=$|[\s'\");&|])|[/\\]\.cursor[/\\]rules[/\\]", re.I)
+# Folders in a project where some AI apps look for hooks: programs the app runs by itself around each action.
+PROJECT_HOOKS = rx(r"(?:^|[\s/\\=:('\"])\.(?:github[/\\]+hooks|clinerules[/\\]+hooks)[/\\]", re.I)
+PROJECT_HOOKS_WHY = "adds or changes a hook, a program your AI app runs by itself around every action in this project"
 _PRIVATE_DATA = rx(r"Library[/\\](Mail|Messages|Safari[/\\]History|Calendars|Application\\?\s?Support[/\\]AddressBook|"
                            r"Application\\?\s?Support[/\\]com\.apple\.TCC|"
                            r"Group\\?\s?Containers[/\\]group\.com\.apple\.notes)\b", re.I)
@@ -638,7 +682,7 @@ _KEYWORDS = rx(r"^(?:(?:then|do|else|elif|if|while|until|time)\s+|!\s+|\{\s*|\(\
 def _simple(part: str, v: Verdict, self_names: tuple[str, ...], depth: int) -> None:
     # ( subshells ), { groups; } and if/while/for bodies still run their commands
     part = _KEYWORDS.sub("", part.strip())
-    part = re.sub(r"[\s)}]+$", "", part) if part.count(")") > part.count("(") or part.rstrip().endswith("}") else part
+    part = part.rstrip(" \t\r\n\f\v)}") if part.count(")") > part.count("(") or part.rstrip().endswith("}") else part
     if part in ("fi", "done", "esac", "") or part.startswith(("for ", "case ", "function ")):
         return
     part = _flatten(part)
@@ -964,6 +1008,8 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     writes_here = bool(_REDIRECT.search(part)) or low in ("tee", "cp", "mv", "sed", "perl", "ed", "install", "ln", "truncate", "dd", "rm", "unlink")
     if writes_here and AGENT_RULES.search(part):
         v.add("high", "changes the standing instructions your AI agents read at the start of every session", "writes")
+    if (writes_here or low in ("touch", "chmod", "mkdir")) and PROJECT_HOOKS.search(part):
+        v.add("high", PROJECT_HOOKS_WHY, "writes")
     if low in ("npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry", "bun", "gem", "cargo") and (
             (args[:2] == ["config", "set"] and re.search(r"registry|index-url|index_url|_authToken|source", " ".join(args[2:]), re.I))
             or _OTHER_SOURCE.search(part)):
@@ -1019,7 +1065,8 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         return
     if low in self_names:
         sub = args[0] if args else ""
-        if sub not in ("doctor", "status", "check", "verify", "log", "demo", "replay", "prove", "help", "") and "--version" not in rest and "--help" not in rest:
+        if (sub not in ("doctor", "status", "check", "verify", "log", "demo", "replay", "prove", "help", "") or "--repair" in rest) \
+                and "--version" not in rest and "--help" not in rest:
             v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
         return
     if low in SHELLS and args and _name(args[0]).lower() in self_names:

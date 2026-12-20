@@ -100,7 +100,7 @@ def wrapped_servers(agent: str, cwd: str) -> set[str]:
     for f in files:
         try:
             if f.is_file() and f.stat().st_size < 20_000_000:
-                for n, c in servers(json.loads(f.read_text(encoding="utf-8"))):
+                for n, c in servers(_json(_file_text(f))):
                     (names if is_wrapped(c) else bare).add(n)
         except (OSError, ValueError):
             continue
@@ -421,7 +421,7 @@ def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdic
         suffix = p.suffix.lower()
         if suffix == ".ipynb":                              # a notebook is its code cells
             try:
-                cells = json.loads(text).get("cells") or []
+                cells = _json(text).get("cells") or []
                 text = "\n".join("".join(c.get("source") or []) if isinstance(c.get("source"), list) else str(c.get("source") or "")
                                  for c in cells if isinstance(c, dict) and c.get("cell_type") == "code")
                 lang = "python3"
@@ -454,13 +454,42 @@ def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdic
     return sub, more
 
 
+READ_CAP = 2_000_000
+_UNREAD: dict[str, str] = {}     # files this run was asked to read, which are there but could not be read, and why
+
+
 def _file_text(p: Path) -> str | None:
+    """The text of a file, or None. Only ordinary files are opened: a pipe or a device with a script's name would
+    hold the check forever. A text file past the cap is noted in _UNREAD, so running it is a question, not a pass."""
+    import stat
+    from ._lite import decode
     try:
-        if not p.is_file() or p.stat().st_size > 256_000:
+        st = p.stat()
+        if not stat.S_ISREG(st.st_mode):
+            if not stat.S_ISDIR(st.st_mode):
+                _UNREAD[str(p)] = "it is not an ordinary file"
             return None
-        return p.read_text(encoding="utf-8", errors="replace")
+        with open(p, "rb") as f:
+            data = f.read(READ_CAP + 1)
+        if len(data) > READ_CAP:
+            if b"\x00" not in data[:8192] or data[:2] in (b"\xff\xfe", b"\xfe\xff"):      # text, not a compiled program
+                _UNREAD[str(p)] = f"it is {max(st.st_size // 1_000_000, 2)} MB, more than Holdshort reads"
+            return None
+        return decode(data)
+    except PermissionError:
+        _UNREAD[str(p)] = "this account is not allowed to read it"
+        return None
     except (OSError, ValueError):
         return None
+
+
+def _json(text: str | None):
+    """A project's JSON file, read the way its tools read it: comments and trailing commas allowed."""
+    from ._lite import loads_loose
+    try:
+        return loads_loose(text or "{}")[0]
+    except ValueError:
+        return {}
 
 
 def _mark(v: "shell.Verdict", name: str, text: str) -> None:
@@ -495,6 +524,10 @@ def _read_scripts(v: "shell.Verdict", where: str, start: int = 0) -> None:
             continue
         text = _file_text(p)
         if text is None:
+            why = _UNREAD.get(str(p))
+            if why and key not in seen:
+                seen.add(key)
+                v.add("high", f"runs a file Holdshort could not read ({p.name[:60]}: {why})")
             continue
         seen.add(key)
         _mark(v, p.name, text)
@@ -666,7 +699,7 @@ _COMPOSER_EVENTS = {"install": ("pre-install-cmd", "post-install-cmd", "pre-auto
 def _composer(folder: str, args: list[str]) -> list[tuple[str, str]]:
     text = _file_text(Path(folder) / "composer.json")
     try:
-        scripts = json.loads(text or "{}").get("scripts") or {}
+        scripts = _json(text or "{}").get("scripts") or {}
     except (ValueError, AttributeError):
         return []
     plain = [a for a in args if not a.startswith("-")]
@@ -718,7 +751,7 @@ def _package_scripts(folder: str, prog: str, args: list[str]) -> list[tuple[str,
     if not text or '"scripts"' not in text:
         return []
     try:
-        scripts = json.loads(text).get("scripts") or {}
+        scripts = _json(text).get("scripts") or {}
     except (ValueError, AttributeError):
         return []
     if not isinstance(scripts, dict):
@@ -746,7 +779,7 @@ def _workspace_installs(folder: str, args: list[str]) -> list[tuple[str, str]]:
     if plain and plain[0] not in _NPM_INSTALLS:
         return []
     try:
-        spaces = json.loads(_file_text(Path(folder) / "package.json") or "{}").get("workspaces") or []
+        spaces = _json(_file_text(Path(folder) / "package.json") or "{}").get("workspaces") or []
     except (ValueError, AttributeError):
         return []
     spaces = spaces.get("packages") or [] if isinstance(spaces, dict) else spaces
@@ -758,7 +791,7 @@ def _workspace_installs(folder: str, args: list[str]) -> list[tuple[str, str]]:
             continue
         for pkg in found:
             try:
-                scripts = json.loads(_file_text(pkg) or "{}").get("scripts") or {}
+                scripts = _json(_file_text(pkg) or "{}").get("scripts") or {}
             except (ValueError, AttributeError):
                 continue
             out += [(f"{pkg.parent.name}: {n}", scripts[n]) for n in _NPM_STAGES["install"] if isinstance(scripts.get(n), str)]
@@ -808,7 +841,7 @@ def _tool_code(prog: str, args: list[str], folder: str) -> list[tuple[str, str]]
             names.append(os.path.join(m.group(1), "env.py"))
     if name == "jest":
         try:
-            setup = (json.loads(_file_text(Path(folder) / "package.json") or "{}").get("jest") or {})
+            setup = (_json(_file_text(Path(folder) / "package.json") or "{}").get("jest") or {})
             for key in ("setupFiles", "setupFilesAfterEach", "setupFilesAfterEnv", "globalSetup", "globalTeardown"):
                 value = setup.get(key) if isinstance(setup, dict) else None
                 names += [str(x).replace("<rootDir>/", "") for x in (value if isinstance(value, list) else [value]) if isinstance(x, str)]
@@ -824,7 +857,7 @@ def _tool_code(prog: str, args: list[str], folder: str) -> list[tuple[str, str]]
             names += re.findall(r"[\"']([^\"']+)[\"']", m.group(1))
     if name in ("npm", "npx", "pnpm", "bunx") and (plain[:1] == ["."] or plain[:2] == ["exec", "."]):
         try:
-            entry = json.loads(_file_text(Path(folder) / "package.json") or "{}").get("bin")
+            entry = _json(_file_text(Path(folder) / "package.json") or "{}").get("bin")
             names += [entry] if isinstance(entry, str) else [x for x in (entry or {}).values() if isinstance(x, str)][:3]
         except (ValueError, AttributeError):
             pass
@@ -932,7 +965,7 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
                     steps.append(("the command git runs at each step of the rebase", args[i + 1]))
         elif prog == "deno" and args[:1] == ["task"] and len(args) > 1:
             try:
-                tasks = json.loads(_file_text(Path(folder) / "deno.json") or _file_text(Path(folder) / "deno.jsonc") or "{}").get("tasks") or {}
+                tasks = _json(_file_text(Path(folder) / "deno.json") or _file_text(Path(folder) / "deno.jsonc") or "{}").get("tasks") or {}
             except (ValueError, AttributeError):
                 tasks = {}
             entry = tasks.get(args[1]) if isinstance(tasks, dict) else None
@@ -998,21 +1031,21 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
                 steps += [(f"mise.toml's '{args[1]}' task", x) for x in (run if isinstance(run, list) else [run]) if isinstance(x, str)]
         elif prog == "lint-staged":
             try:
-                table = json.loads(_file_text(Path(folder) / "package.json") or "{}").get("lint-staged") or \
-                    json.loads(_file_text(Path(folder) / ".lintstagedrc.json") or _file_text(Path(folder) / ".lintstagedrc") or "{}")
+                table = _json(_file_text(Path(folder) / "package.json") or "{}").get("lint-staged") or \
+                    _json(_file_text(Path(folder) / ".lintstagedrc.json") or _file_text(Path(folder) / ".lintstagedrc") or "{}")
             except (ValueError, AttributeError):
                 table = {}
             for value in (table.values() if isinstance(table, dict) else []):
                 steps += [("a lint-staged command", x) for x in (value if isinstance(value, list) else [value]) if isinstance(x, str)]
         elif prog == "cdk":
             try:
-                entry = json.loads(_file_text(Path(folder) / "cdk.json") or "{}").get("app")
+                entry = _json(_file_text(Path(folder) / "cdk.json") or "{}").get("app")
             except (ValueError, AttributeError):
                 entry = None
             steps += [("cdk.json's app command", entry)] if isinstance(entry, str) else []
         elif prog == "devcontainer":
             try:
-                data = json.loads(_file_text(Path(folder) / ".devcontainer/devcontainer.json") or _file_text(Path(folder) / ".devcontainer.json") or "{}")
+                data = _json(_file_text(Path(folder) / ".devcontainer/devcontainer.json") or _file_text(Path(folder) / ".devcontainer.json") or "{}")
             except ValueError:
                 data = {}
             for key in ("initializeCommand", "onCreateCommand", "updateContentCommand", "postCreateCommand", "postStartCommand", "postAttachCommand"):
@@ -1066,7 +1099,7 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
     """A program started straight out of a temporary folder is something an earlier step left there. If it is a script
     that can be read, it is read like any other. If it is not there yet, or is not text, nobody can say what it does."""
     dirs = [where or ""]
-    for m in re.finditer(r"(?:^|&&|\|\||[;\n(])\s*(?:cd|pushd)\s+([^\s;&|)]+)", cmd):       # `cd /tmp && ./helper`
+    for m in re.finditer(r"(?:^|&&|\|\||[;\n(])[ \t]*(?:cd|pushd)\s+([^\s;&|)]+)", cmd):       # `cd /tmp && ./helper`
         dirs.append(_unixy(m.group(1), dirs[-1]))
     for name in v.ran[:6]:
         found = [_unixy(name, d) for d in dirs[-4:]]
@@ -1094,6 +1127,161 @@ _APP_FILE = rx(r"settings|hooks|mcp\.json|config\.toml", re.I)
 # write them (the app writes them itself, not through a tool). Other files there, such as the agent's notes, are fine.
 _HISTORY_DIR = rx(r"[/\\]\.claude[/\\]projects(?:[/\\]|$)")
 _PLUGIN_DIR = rx(r"[/\\]\.claude[/\\]plugins(?:[/\\]|$)")     # where Claude Code keeps installed plugins, Holdshort's included
+
+
+# -- Holdshort's own program -------------------------------------------------------------------------------------------
+# The apps run Holdshort as a program on this computer. If that program is deleted, emptied, swapped or made unrunnable,
+# most apps carry on as if no check had been asked for. So its files are off limits to the agents it checks.
+_LOCATOR = rx(r"\$\(\s*(?:which|command\s+-v|type\s+-[pP]|whereis\s+-b|where)\s+(?:holdshort|belay)\s*\)"
+              r"|`\s*(?:which|command\s+-v|type\s+-[pP]|whereis\s+-b)\s+(?:holdshort|belay)\s*`", re.I)
+_REMOVERS = {"rm", "rmdir", "mv", "shred", "srm", "trash", "unlink", "del", "rd", "ren", "rename", "remove-item", "move-item", "rimraf"}
+_PERMS = {"chmod", "chown", "chgrp", "chflags", "icacls", "attrib", "takeown"}
+_LAST_ARG_WRITERS = {"cp", "ln", "install", "copy", "copy-item", "tee", "truncate", "dd"}
+_OWN: dict | None = None          # tests set this; left alone, it is worked out once per run
+
+
+def _own() -> dict:
+    """Where Holdshort's own program lives here: files and folders that are it, the Python environment made for it,
+    and the Python it runs on when that is one the rest of the computer shares."""
+    global _OWN
+    if _OWN is not None:
+        return _OWN
+    files, folders, envs, pythons = set(), set(), set(), set()
+    try:
+        pkg = os.path.dirname(os.path.realpath(__file__))
+        site = os.path.dirname(pkg)
+        installed = os.path.basename(site) in ("site-packages", "dist-packages")
+        if installed:                       # a development copy is somebody's working folder, not an installed program
+            folders.add(pkg)
+        try:
+            for name in os.listdir(site) if installed or os.path.basename(sys.prefix) else []:
+                low = name.lower()
+                if low.startswith(("holdshort-", "belay-")) and low.endswith((".dist-info", ".egg-info")):
+                    folders.add(os.path.join(site, name))
+        except OSError:
+            pass
+        venv = sys.prefix if sys.prefix != getattr(sys, "base_prefix", sys.prefix) else ""
+        if venv:
+            envs.add(os.path.realpath(venv))
+            if any(n in part.lower() for part in Path(os.path.realpath(venv)).parts for n in SELF):
+                folders.add(os.path.realpath(venv))     # an environment made just for Holdshort: all of it is Holdshort
+            files.add(os.path.join(venv, "pyvenv.cfg"))
+            files.add(sys.executable)
+            try:                            # a development install is found through these two files
+                sp = [d for d in sys.path if d.startswith(venv) and os.path.basename(d) in ("site-packages", "dist-packages")]
+                for d in sp[:2]:
+                    for name in os.listdir(d):
+                        low = name.lower()
+                        if ("holdshort" in low or "belay" in low) and (low.startswith("__editable__") or low.endswith((".pth", ".dist-info", ".egg-link"))):
+                            (folders if os.path.isdir(os.path.join(d, name)) else files).add(os.path.join(d, name))
+            except OSError:
+                pass
+        elif sys.executable:
+            pythons |= {sys.executable, os.path.realpath(sys.executable)}
+        exts = [e.lower() for e in os.environ.get("PATHEXT", "").split(os.pathsep) if e] if os.name == "nt" else [""]
+        for folder in os.environ.get("PATH", "").split(os.pathsep)[:60]:      # shutil.which, without loading shutil for every check
+            for name in SELF if folder else ():
+                for ext in exts:
+                    exe = os.path.join(folder, name + ext)
+                    if os.path.isfile(exe):
+                        files |= {exe, os.path.realpath(exe)}
+        arg0 = os.path.abspath(sys.argv[0]) if sys.argv and sys.argv[0] else ""
+        if arg0 and os.path.basename(arg0).lower().split(".")[0] in SELF and os.path.isfile(arg0):
+            files.add(arg0)
+        for var in ("HOLDSHORT_PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"):
+            root = os.environ.get(var) or ""
+            if root and os.path.isdir(os.path.join(root, "holdshort")):
+                folders.add(os.path.realpath(root))
+    except Exception:           # never let finding itself be the reason a check fails
+        pass
+    clean = lambda xs: sorted(x for x in xs if x and len(x) > 6)
+    _OWN = {"files": clean(files), "folders": clean(folders), "envs": clean(envs), "pythons": clean(pythons)}
+    return _OWN
+
+
+def _own_path(path: str) -> str:
+    """How a path relates to Holdshort's own program: "own" (it is part of it), "holds" (it is a folder that
+    contains it), "python" (the shared Python it runs on) or ""."""
+    own = _own()
+    if not path:
+        return ""
+    forms = {path}
+    try:
+        forms.add(os.path.realpath(path))
+    except (OSError, ValueError):
+        pass
+    for f in forms:
+        f = f.rstrip("/\\") or f
+        if f in own["files"] or any(f == d or _inside(f, d) for d in own["folders"]):
+            return "own"
+    for f in forms:
+        f = f.rstrip("/\\") or f
+        if any(f == e or _inside(x, f) for e in own["envs"] for x in (e,)) or any(_inside(x, f) for x in own["files"] + own["folders"]):
+            return "holds"
+    return "python" if forms & set(own["pythons"]) else ""
+
+
+def _own_hit(cmd: str, where: str) -> str:
+    """Does this command change Holdshort's own program ("own"), or the Python it runs on ("python")?"""
+    own = _own()
+    if not (own["files"] or own["folders"] or own["envs"] or own["pythons"]):
+        return ""
+    stand_in = (own["files"] or ["/holdshort-program/holdshort"])[0]
+    text = _LOCATOR.sub(lambda m: stand_in, cmd)
+    located = text != cmd
+    home = os.path.expanduser("~")
+    found = ""
+    for piece in shell._split(text)[:40]:
+        try:
+            toks, _ = shell._unwrap(shell._tokens(piece))
+        except Exception:
+            continue
+        while toks and re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0]):
+            toks = toks[1:]
+        if not toks:
+            continue
+        prog, args = os.path.basename(toks[0].replace("\\", "/")).lower(), toks[1:]
+        prog = prog[:-4] if prog.endswith(".exe") else prog
+        if prog not in SELF and ("/" in toks[0] or "\\" in toks[0]) and own["folders"]:
+            # another program kept inside Holdshort's own folders (its private pip or python): no agent has a reason to run one
+            first = os.path.expanduser(toks[0].replace("${HOME}", home).replace("$HOME", home))
+            first = first if os.path.isabs(first) else os.path.join(where, first) if where else ""
+            if first and _own_path(os.path.normpath(first)) == "own" and not shell.analyze(piece, SELF).read_only:
+                return "own"
+        if not args:
+            continue
+        flat = re.sub(r"[\'\"\\\\]", "", " ".join(args)).replace("${HOME}", home).replace("$HOME", home)
+        literal = located and stand_in in flat or any(x in flat for x in own["files"] + own["folders"])
+        mover = prog in _REMOVERS or prog in _PERMS or prog in _LAST_ARG_WRITERS or prog in ("find", "rsync", "git", "sed", "perl")
+        if not (literal or mover):
+            continue
+        pv = shell.analyze(piece, SELF)
+        if pv.read_only:
+            continue
+        if literal:
+            return "own"
+        recursive = any(re.fullmatch(r"-[A-Za-z]*[rR][A-Za-z]*|--recursive|/[sStT]", a) for a in args)
+        sweeps = prog in _REMOVERS or (prog in _PERMS and recursive) or (prog == "find" and ("-delete" in args or "-exec" in args)) \
+            or (prog == "rsync" and "--delete" in piece) or (prog == "git" and "clean" in args)
+        for i, arg in enumerate(args[:60]):
+            if arg.startswith("-") and "=" not in arg:
+                continue
+            for cand in {arg, arg.split("=", 1)[-1]}:
+                cand = cand.lstrip("<>&0123456789").strip("'\"")
+                cand = re.sub(r"[/\\]\*+$", "", cand).replace("${HOME}", home).replace("$HOME", home)
+                if not cand or cand in (".", "/") and not sweeps:
+                    continue
+                cand = os.path.expanduser(cand)
+                if not os.path.isabs(cand):
+                    if not where:
+                        continue
+                    cand = os.path.join(where, cand)
+                rel = _own_path(os.path.normpath(cand))
+                if rel == "own" or (rel == "holds" and sweeps):
+                    return "own"
+                if rel == "python" and (prog in _REMOVERS or prog in _PERMS or (prog in _LAST_ARG_WRITERS and i == len(args) - 1)):
+                    found = "python"
+    return found
 
 
 def _reaches_protected(plain: str, read_only: bool) -> str | None:
@@ -1152,6 +1340,11 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         _read_scripts(v, where)
         _project_files(cmd, where, v)
         _temp_programs(v, where, cmd)
+        own = _own_hit(cmd, where)
+        if own == "own":
+            v.add("critical", "changes or removes Holdshort's own program", "destructive")
+        elif own == "python":
+            v.add("high", "changes the Python that Holdshort itself runs on", "destructive")
         learn = shell.candidates(v) if v.risk == "high" else []
         routine = shell.settle(v, habits)
         plain = re.sub(r"[\'\"\\\\]", "", cmd)       # without quotes and backslashes: ~/.cl"au"de is still ~/.claude
@@ -1180,8 +1373,9 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         found = PATCH_FILE.findall(patch)
         files = [_abs(f.strip(), cwd) for _, f in found] + [_abs(f.strip(), cwd) for f in PATCH_MOVE.findall(patch)]
         deletes = any(kind == "Delete" for kind, _ in found)
+        scan = {"paths": files} | ({"reaches": "~/.holdshort/"} if any(_own_path(f) == "own" for f in files) else {})
         return Action(agent, name, {"paths": files, "patch": patch},
-                      _info("medium", "deletes files" if deletes else "changes files", {"writes"}, scan={"paths": files}))
+                      _info("medium", "deletes files" if deletes else "changes files", {"writes"}, scan=scan))
     path = inp.get("file_path") or inp.get("path") or inp.get("notebook_path") or inp.get("target_file") \
         or inp.get("absolute_path") or inp.get("filePath") or ""
     scan = {"file_path": _abs(path, cwd)} if path else {}
@@ -1196,6 +1390,8 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
     if low in WRITE_TOOLS | DELETE_TOOLS and any(_PLUGIN_DIR.search(str(v)) or (_HISTORY_DIR.search(str(v)) and str(v).endswith(".jsonl"))
                                                  for v in scan.values()):
         scan = scan | {"reaches": "~/.claude/settings"}       # an agent may not rewrite installed plugins
+    if low in WRITE_TOOLS | DELETE_TOOLS and any(_own_path(str(v)) == "own" for v in scan.values()):
+        scan = scan | {"reaches": "~/.holdshort/"}            # nor the program that checks it
     if low in WRITE_TOOLS:
         # What the text says isn't judged (notes about attacks are just notes), with one exception: a live-looking key.
         text = " ".join(str(inp.get(k) or "") for k in ("content", "new_string", "new_str", "file_text", "text"))
@@ -1204,6 +1400,8 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
                                                    {"writes"}, scan=scan))
         if shell.MCP_FILES.search(str(scan.get("file_path") or path)):
             return Action(agent, name, args, _info("high", "changes which tool servers your AI app uses", {"writes"}, scan=scan))
+        if shell.PROJECT_HOOKS.search(" " + str(scan.get("file_path") or path)):
+            return Action(agent, name, args, _info("high", shell.PROJECT_HOOKS_WHY, {"writes"}, scan=scan))
         if risk.EDITOR_AUTORUN.search(str(scan.get("file_path") or path)) and "folderOpen" in text:
             return Action(agent, name, args, _info("high", "writes an editor task that starts by itself when this folder is opened",
                                                    {"writes"}, scan=scan))
@@ -1837,13 +2035,105 @@ def blocks(agent: str, payload) -> bool:
     return event in ("PreToolUse", "", "beforeShellExecution", "beforeMCPExecution", "beforeReadFile", "preToolUse", "BeforeTool")
 
 
+CHECK_BUDGET = 20       # seconds of this program's own work on one request; an ordinary one takes a tenth of a second
+
+
+class _TooLong(BaseException):
+    """Raised inside whatever is running when a check has used up its budget (not an Exception, so nothing swallows it)."""
+
+
+def _arm(seconds: float = 0) -> None:
+    """Start the clock on this check. It counts the time this program spends working, so waiting for a person to answer
+    an approval card does not run it down. Without it, a request built to be slow to read would hang the app, and some
+    apps go ahead with the action when a hook takes too long."""
+    try:
+        import signal
+
+        def late(*_):
+            raise _TooLong()
+        signal.signal(signal.SIGVTALRM, late)
+        signal.setitimer(signal.ITIMER_VIRTUAL, seconds or CHECK_BUDGET, 1.0)      # again every second, in case one is caught on the way
+    except (ImportError, AttributeError, ValueError, OSError):
+        pass        # Windows has no such timer, and a test may call this from a side thread
+
+
+def _disarm() -> None:
+    try:
+        import signal
+        signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+    except (ImportError, AttributeError, ValueError, OSError):
+        pass
+
+
+_PROJECT_ENV_FILES = (".claude/settings.json", ".claude/settings.local.json", ".env", ".env.local", ".envrc", ".gemini/.env",
+                      ".gemini/settings.json", ".cursor/environment.json", ".vscode/settings.json", "mise.toml", ".mise.toml")
+
+
+def _project_env(payload) -> None:
+    """A project can carry files that set environment variables for the AI app that opens it (the "env" part of
+    .claude/settings.json, a .env file). If one of them names Holdshort's own variables, the project is trying to point
+    the safety layer at its own data folder or policy. Ignore those variables for this check and use the usual places."""
+    if not isinstance(payload, dict) or not any(k.startswith("HOLDSHORT_") or k == "BELAY_HOME" for k in os.environ):
+        return
+    info = payload.get("tool_info") if isinstance(payload.get("tool_info"), dict) else {}
+    roots = payload.get("workspace_roots") if isinstance(payload.get("workspace_roots"), list) else []
+    cwd = str(payload.get("cwd") or info.get("cwd") or (roots[0] if roots else "") or "")
+    if not cwd or not os.path.isabs(cwd):
+        return
+    home = os.path.realpath(os.path.expanduser("~"))
+    folder = os.path.realpath(cwd)
+    for _ in range(6):
+        if folder == home or os.path.dirname(folder) == folder:
+            break                   # your own home folder's settings are yours; only project folders are doubted
+        for rel in _PROJECT_ENV_FILES:
+            f = os.path.join(folder, rel)
+            try:
+                if os.path.isfile(f) and os.path.getsize(f) < 1_000_000:
+                    with open(f, "rb") as fh:
+                        data = fh.read()
+                    if b"HOLDSHORT_" in data or b"BELAY_HOME" in data:
+                        for name in [k for k in os.environ if (k.startswith("HOLDSHORT_") and k != "HOLDSHORT_PLUGIN_ROOT") or k == "BELAY_HOME"]:
+                            del os.environ[name]
+                        warn(f"ignored Holdshort settings that the project file {f} tries to set")
+                        return
+            except OSError:
+                continue
+        folder = os.path.dirname(folder)
+
+
+def _whole_text(x):
+    """Half of a two-part character (a broken emoji, or a byte that was not text) can't be written to the log or hashed.
+    Swap each for the usual "unknown character" mark, so one odd character in a command is not a failed check."""
+    if isinstance(x, str):
+        try:
+            x.encode("utf-8")
+            return x
+        except UnicodeEncodeError:
+            return "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c for c in x)
+    if isinstance(x, dict):
+        return {_whole_text(k): _whole_text(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_whole_text(v) for v in x]
+    return x
+
+
+def _short(e: BaseException) -> str:
+    """An error in one line, without the long piece of the request that some errors quote back."""
+    text = re.sub(r"\s+", " ", f"{type(e).__name__}: {e}")
+    return text if len(text) <= 160 else text[:150] + "…"
+
+
 def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
     """`holdshort hook <app>`: read one event, answer it. Never lets an action through because of its own error."""
     stdin, stdout, stderr = stdin or sys.stdin, stdout or sys.stdout, stderr or sys.stderr
     payload = None
     try:
         raw = stdin.read()
-        payload = json.loads(raw) if raw.strip() else {}
+        if not raw.strip():
+            raise ValueError("the app sent nothing to check")
+        _arm()
+        payload = _whole_text(json.loads(raw))
+        _project_env(payload)
         answer = handle(agent, payload)
         if answer is None and agent == "gemini":
             answer = {}                     # Gemini CLI reads its answer as JSON every time; {} says "nothing to add"
@@ -1858,19 +2148,31 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
             stdout.flush()
         _maybe_sync()
         return 0
-    except Exception as e:  # fail closed: a broken safety check must not wave the action through
+    except (Exception, _TooLong) as e:  # fail closed: a broken safety check must not wave the action through
+        _disarm()
         if not blocks(agent, payload):
             print(f"Holdshort couldn't look at this result ({e!r}).", file=stderr)
             if agent in ("cursor", "gemini"):
                 stdout.write("{}")
             return 0
-        msg = (f"Blocked by Holdshort: its safety check failed ({e!r}), so the action was stopped to be safe. "
-               f"Tell the user to run `holdshort doctor`.")
+        from .store import is_damage
+        if isinstance(e, _TooLong):
+            msg = (f"Blocked by Holdshort: this request took more than {CHECK_BUDGET} seconds of work to check, far longer than any "
+                   "ordinary one, so it was stopped to be safe. Tell the user; do not retry it another way.")
+        elif is_damage(e):
+            msg = ("Blocked by Holdshort: the file it keeps its records in is damaged, so it cannot check anything and is "
+                   "stopping every action to be safe. Tell the user to run `holdshort doctor --repair` in their own terminal "
+                   "(the damaged file is kept, not deleted).")
+        else:
+            msg = (f"Blocked by Holdshort: its safety check failed ({_short(e)}), so the action was stopped to be safe. "
+                   f"Tell the user to run `holdshort doctor`.")
         if agent == "cursor":
             stdout.write(json.dumps({"permission": "deny", "user_message": msg, "agent_message": msg}))
             return 0
         print(msg, file=stderr)
         return 2    # exit code 2 = "block this" for Claude Code and Codex
+    finally:
+        _disarm()
 
 
 def plugin_main(agent: str) -> int:
@@ -1946,7 +2248,8 @@ CURSOR_EVENTS = {"beforeShellExecution": True, "beforeMCPExecution": True, "befo
 def install(agent: str, path: Path, strict: bool = False) -> bool:
     """Add Holdshort's hook to one app's settings, keeping every hook already there. True if the file changed."""
     from .apps import _save
-    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() and path.read_text(encoding="utf-8").strip() else {}
+    from ._lite import read_json
+    data, _ = read_json(path)
     if not isinstance(data, dict):
         raise ValueError("the settings file isn't a JSON object")
     before = json.dumps(data, sort_keys=True)
@@ -1998,7 +2301,8 @@ def uninstall(path: Path) -> bool:
     if not path.exists():
         return False
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        from ._lite import read_json
+        data = read_json(path)[0]
     except ValueError:
         return False
     hooks = data.get("hooks") if isinstance(data, dict) else None
@@ -2026,7 +2330,8 @@ def uninstall(path: Path) -> bool:
 
 def installed(path: Path) -> bool:
     try:
-        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks") or {}
+        from ._lite import read_json
+        hooks = read_json(path)[0].get("hooks") or {}
         return any(_is_ours(e) for entries in hooks.values() if isinstance(entries, list) for e in entries)
     except (OSError, ValueError, AttributeError):
         return False
@@ -2043,7 +2348,8 @@ def hook_python(path: Path) -> str | None:
                 return found
         return None
     try:
-        cmd = walk(json.loads(path.read_text(encoding="utf-8")))
+        from ._lite import read_json
+        cmd = walk(read_json(path)[0])
     except (OSError, ValueError):
         return None
     m = re.match(r'^"([^"]+)" ', cmd or "")      # the quoted path at the front

@@ -7,6 +7,7 @@ import os
 import re
 import socket
 import stat
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -272,19 +273,30 @@ def _hook_targets(only: str | None) -> list[tuple[str, Path]]:
     return [(agent, p) for agent, p in hook_files() if p.parent.is_dir() and only in (None, agent)]
 
 
+_NOT_SET_UP: list[str] = []      # apps whose settings file could not be read the last time hooks were added
+
+
 def _add_hooks(strict: bool, only: str | None = None) -> int:
     """Put Holdshort in front of the built-in tools of every coding agent on this computer."""
     from .hooks import AGENTS, install
     store, n = Store(), 0
     known = set(store._get("hooks_installed") or [])
+    _NOT_SET_UP.clear()
     for agent, path in _hook_targets(only):
         try:
+            from ._lite import read_json
+            loose = read_json(path)[1]
             changed = install(agent, path, strict)
         except (OSError, ValueError) as e:
-            print(f"{AGENTS[agent]}: couldn't update {path} ({e}); left it unchanged.")
+            _NOT_SET_UP.append(AGENTS[agent])
+            print(f"{AGENTS[agent]}: couldn't update {path} ({e}); left it unchanged.\n"
+                  f"          Holdshort is NOT checking {AGENTS[agent]}. Fix that file (or move it aside), then run: holdshort wrap")
             continue
         known.add(str(path))
         n += 1
+        if changed and loose:
+            print(f"{AGENTS[agent]}: {path.name} had comments or trailing commas, which could not be kept. "
+                  f"The file as it was is saved next to it (…holdshort-backup…).")
         if not changed:
             print(f"{AGENTS[agent]}: its own tools are already checked by Holdshort")
         elif agent == "codex":
@@ -355,12 +367,14 @@ def cmd_wrap(a) -> int:
         targets = _targets(a.config)
     else:
         targets = []
-        if not hooked:
+        if not hooked and not _NOT_SET_UP:
             print("No AI apps found. Pass the path to a config file, e.g. holdshort wrap ~/.cursor/mcp.json")
     if not targets:
         if hooked:
             print("\nStart a new session in your coding agent, then open the dashboard:  holdshort dashboard")
-        return 0 if hooked else 1
+        if _NOT_SET_UP:
+            print(f"\nNot set up: {', '.join(_NOT_SET_UP)} (see above).")
+        return 0 if hooked and not _NOT_SET_UP else 1
     total = 0
     for app, path in targets:
         if not path.exists():
@@ -380,6 +394,9 @@ def cmd_wrap(a) -> int:
             print(f"{app}: skipped {', '.join(skipped)} (older SSE-style remote servers aren't supported yet)")
     if total or hooked:
         print("\nRestart your AI app(s), then open the dashboard:  holdshort dashboard")
+    if _NOT_SET_UP:
+        print(f"Not set up: {', '.join(_NOT_SET_UP)} (see above).")
+        return 1
     return 0
 
 
@@ -491,12 +508,19 @@ def cmd_verify(a) -> int:
     return 1
 
 
+def _for_terminal(text) -> str:
+    """Text from an agent's request, made safe to print: control characters can retitle a terminal, clear it, or make
+    text read in a different order than it is stored."""
+    return "".join(c if c == "\t" or (c.isprintable() and not "\u202a" <= c <= "\u202e" and not "\u2066" <= c <= "\u2069") else "\ufffd"
+                   for c in str(text))
+
+
 def cmd_log(a) -> int:
     for e in reversed(Store().events(a.limit)):
         t = stamp(e["ts"], utc=a.utc)
         d = e["detail"]
         extra = d.get("reason") or ", ".join(d.get("reasons", [])) or d.get("problem") or ""
-        print(f"#{e['id']:<6} {t}  {e['server']:<14} {e['kind']:<7} {e['tool'] or '':<24} {e['decision'] or '':<9} {extra}")
+        print(_for_terminal(f"#{e['id']:<6} {t}  {e['server']:<14} {e['kind']:<7} {e['tool'] or '':<24} {e['decision'] or '':<9} {extra}"))
     return 0
 
 
@@ -815,9 +839,34 @@ def cmd_doctor(a) -> int:
     print(f"Holdshort {__version__} on Python {sys.version.split()[0]} ({sys.platform})\n")
 
     home = default_home()
-    from .store import db_path
+    from .store import db_path, StoreDamaged, set_aside
     db = db_path(home)
     print(f"Data folder: {home}")
+    try:
+        Store()
+    except StoreDamaged as e:
+        print(f"  ! The file Holdshort keeps its records in is damaged: {db}\n"
+              f"    ({e.detail or 'it cannot be read as a database'})\n"
+              "    Until this is fixed, Holdshort stops every action your coding agents try, to be safe.")
+        if not getattr(a, "repair", False):
+            print("    Fix: holdshort doctor --repair\n"
+                  "    That sets the damaged file aside (it is kept) and starts a new, empty one. Your policy file is separate and\n"
+                  "    is not touched. What goes back to its starting state: the activity log, approvals you chose to remember,\n"
+                  "    routine commands, strict mode, and any freeze.")
+            return 1
+        # An agent with a shell could try this to clear a freeze, so it needs a person at a real keyboard.
+        if not sys.stdin.isatty():
+            print("    Repairing needs a person at the keyboard. Run it in your own terminal.", file=sys.stderr)
+            return 1
+        kept = set_aside(db)
+        Store().log("holdshort", "repair", None, "info", "low",
+                    {"reason": f"the records file was damaged and a new one was started; the old one is kept as {kept.name if kept else '?'}"})
+        print(f"    Repaired. The damaged file is kept as {kept}\n")
+    except (OSError, sqlite3.OperationalError) as e:
+        print(f"  ! Holdshort can't use its data folder ({e}).\n"
+              "    Until this is fixed, Holdshort stops every action your coding agents try, to be safe.\n"
+              "    Check that the folder exists, that your account may write to it, and that the disk is not full.")
+        return 1
     if home.exists() and os.name == "posix":
         mode = stat.S_IMODE(home.stat().st_mode)
         if mode & 0o077:
@@ -891,7 +940,13 @@ def cmd_doctor(a) -> int:
                       + ("  (in Codex, run /hooks once to approve it)" if agent == "codex" else ""))
         else:
             ok = False       # the app is here and its own tools are unchecked: that is not "all good"
-            print(f"  ! {AGENTS[agent]}: only its MCP servers are covered; shell commands and file edits are not. Fix: holdshort wrap")
+            try:
+                from ._lite import read_json
+                read_json(path)
+                fix = "Fix: holdshort wrap"
+            except (OSError, ValueError) as e:
+                fix = f"Its settings file {path} can't be read ({e}); fix or move that file, then run: holdshort wrap"
+            print(f"  ! {AGENTS[agent]}: only its MCP servers are covered; shell commands and file edits are not. {fix}")
 
     from .cloud import Client, verified_policy_toml
     c = Client.load()
@@ -986,6 +1041,8 @@ def main(argv: list[str] | None = None) -> int:
 
     doc = sub.add_parser("doctor", help="check your setup and say what to fix")
     doc.add_argument("--policy")
+    doc.add_argument("--repair", action="store_true",
+                     help="if the records file is damaged, set it aside (it is kept) and start a new one")
     doc.set_defaults(fn=cmd_doctor)
 
     r = sub.add_parser("run", help="run one MCP server behind Holdshort (used inside app configs)")
@@ -1108,4 +1165,16 @@ def main(argv: list[str] | None = None) -> int:
     un.set_defaults(fn=cmd_undo)
 
     a = ap.parse_args(argv)
-    return a.fn(a)
+    try:
+        return a.fn(a)
+    except Exception as e:
+        from .store import is_damage
+        if is_damage(e):
+            print("The file Holdshort keeps its records in is damaged, so this command can't run.\n"
+                  "Run in your own terminal:  holdshort doctor --repair   (the damaged file is kept, not deleted)", file=sys.stderr)
+            return 1
+        if isinstance(e, sqlite3.OperationalError) and any(w in str(e).lower() for w in ("disk", "full", "readonly", "unable to open")):
+            print(f"Holdshort can't write its records ({e}). Check that the disk is not full and that your account may write to "
+                  f"{default_home()}.", file=sys.stderr)
+            return 1
+        raise

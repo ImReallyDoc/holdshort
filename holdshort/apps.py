@@ -126,7 +126,9 @@ def _unwrap_one(cfg: dict) -> bool:
 
 
 def _load(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))
+    from ._lite import read_json
+    data, _ = read_json(path)          # comments, trailing commas and a Windows byte-order mark are all fine
+    return data
 
 
 def _save(path: Path, data: dict) -> Path:

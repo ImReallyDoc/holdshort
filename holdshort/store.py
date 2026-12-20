@@ -134,6 +134,38 @@ def _event_hash(prev: str, ts: float, server: str, kind: str, tool, decision, ri
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
+class StoreDamaged(Exception):
+    """The file Holdshort keeps its records in can't be read as a database (a crash or a full disk mid-write, usually)."""
+
+    def __init__(self, path: str, detail: str = ""):
+        self.path, self.detail = str(path), detail
+        super().__init__(f"Holdshort's records file is damaged ({path}). Run in your own terminal: holdshort doctor --repair")
+
+
+def is_damage(e: BaseException) -> bool:
+    text = str(e).lower()
+    return isinstance(e, StoreDamaged) or (isinstance(e, sqlite3.DatabaseError) and not isinstance(e, sqlite3.OperationalError | sqlite3.IntegrityError)
+                                           and ("not a database" in text or "malformed" in text or "disk image" in text))
+
+
+def set_aside(path: Path | str) -> Path | None:
+    """Move a damaged records file (and its two helper files) out of the way, keeping it. Returns where it went."""
+    path = Path(path)
+    if not path.exists():
+        return None
+    kept = path.with_name(path.name + ".damaged-" + time.strftime("%Y%m%d-%H%M%S"))
+    n = 1
+    while kept.exists():
+        n += 1
+        kept = path.with_name(path.name + ".damaged-" + time.strftime("%Y%m%d-%H%M%S") + f"-{n}")
+    os.replace(path, kept)
+    for suffix in ("-wal", "-shm"):
+        side = Path(str(path) + suffix)
+        if side.exists():
+            os.replace(side, Path(str(kept) + suffix))
+    return kept
+
+
 class Store:
     def __init__(self, path: Path | str | None = None):
         os.umask(0o077)  # anything we create is private to this user
@@ -149,12 +181,17 @@ class Store:
             except OSError:
                 pass
         self.path = str(path)
-        con = self._con()
         try:
-            con.executescript(SCHEMA)
-            self._migrate(con)
-        finally:
-            con.close()
+            con = self._con()
+            try:
+                con.executescript(SCHEMA)
+                self._migrate(con)
+            finally:
+                con.close()
+        except sqlite3.DatabaseError as e:
+            if is_damage(e):
+                raise StoreDamaged(self.path, str(e)) from None
+            raise
         for suffix in ("", "-wal", "-shm"):
             try:
                 os.chmod(self.path + suffix, 0o600)

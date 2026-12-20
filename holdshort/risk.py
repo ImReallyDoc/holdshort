@@ -102,9 +102,16 @@ def reasons_are_internet(reasons: list[str]) -> bool:
 
 
 _SEP = r"[/\\\\]+"   # a path separator as it appears in JSON: / or an escaped backslash
+_SEP1 = r"[/\\\\]"
+
+
+def _rxl(pattern: str, flags: int = 0):
+    """A pattern that begins an alternative with "one or more separators" re-reads a long run of slashes from every
+    position in it. For a search, "one separator" at the front finds exactly the same places in one pass."""
+    return rx(pattern.replace("|" + _SEP, "|" + _SEP1).replace("(?:" + _SEP, "(?:" + _SEP1), flags)
 # Files that run by themselves later (a new terminal, a login, a git command, a scheduled job). Changing
 # one is how a tricked agent gets code running outside Holdshort, so a change always goes to a person.
-AUTORUN = rx(
+AUTORUN = _rxl(
     r"(?:^|[/\\\\\"'\s])\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|zshrc|zshenv|zprofile|zlogin|zlogout|"
     r"profile|cshrc|tcshrc|kshrc|xinitrc|xprofile|xsessionrc|envrc|gitconfig)\b"
     r"|config\.fish\b|" + _SEP + r"fish" + _SEP + r"conf\.d" + _SEP +
@@ -121,7 +128,7 @@ AUTORUN = rx(
 # an editor task that starts by itself when the folder is opened
 EDITOR_AUTORUN = rx(r"\.vscode[/\\]+tasks\.json")
 AUTORUN_WHY = "changes a file that runs by itself later (at login, in a new terminal, or when git runs)"
-SECRET_STORES = rx(
+SECRET_STORES = _rxl(
     r"(?:^|[/\\\\\"'\s])\.(?:netrc|git-credentials|pgpass|kube" + _SEP + r"config|docker" + _SEP + r"config\.json|gnupg" + _SEP + r")"
     r"|id_(?:ecdsa|dsa)\b|application_default_credentials\.json|" + _SEP + r"gh" + _SEP + r"hosts\.yml"
     r"|\.keychain(?:-db)?\b|" + _SEP + r"(?:Login Data|Cookies(?:\.sqlite)?)(?=\")|wallet\.dat\b"
