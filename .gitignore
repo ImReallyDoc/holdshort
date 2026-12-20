@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+*.zip
+.venv/
+venv/
+.env
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+holdshort.env
