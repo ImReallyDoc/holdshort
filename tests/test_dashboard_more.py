@@ -52,7 +52,7 @@ def test_state_carries_what_the_page_draws(dash):
     assert code == 200 and len(s["daily"]) == 14
     assert s["daily"][-1] | {"day": ""} == {"day": "", "ran": 1, "held": 1, "refused": 0} and s["daily"][-4]["refused"] == 1
     assert s["autopilot"] == {"on": False, "forced": False} and s["habits"] == [] and s["sessions"] == []
-    assert {a["id"] for a in s["agents"]} == {"claude-code", "codex", "cursor", "gemini", "droid", "copilot"} and s["version"]
+    assert {a["id"] for a in s["agents"]} == {"claude-code", "codex", "cursor", "gemini", "droid", "windsurf", "copilot"} and s["version"]
 
 
 def test_none_of_it_works_without_the_token(dash):

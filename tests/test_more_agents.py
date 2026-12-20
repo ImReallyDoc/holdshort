@@ -194,3 +194,51 @@ def test_droid_through_the_command_line_entry_fails_closed(env):
     assert H.main("droid", io.StringIO("not json"), out, err) in (0, 2)
     answer = out.getvalue() + err.getvalue()
     assert "deny" in answer or "Holdshort" in answer
+
+
+# ---- Windsurf (Devin Desktop) Cascade hooks: exit code 2 blocks, nothing else is read ---------------------------------
+def windsurf(env, event, info):
+    st, pol, _ = env
+    p = {"agent_action_name": event, "trajectory_id": "t1", "execution_id": "e1", "timestamp": "2026-12-20T10:00:00Z",
+         "model_name": "m", "tool_info": info}
+    return H.handle("windsurf", p, st, pol)
+
+
+def test_windsurf_events_are_judged_and_blocked_by_exit_code(env, monkeypatch):
+    home = str(env[2])
+    run = lambda c: windsurf(env, "pre_run_command", {"command_line": c, "cwd": "/tmp/p"})                    # noqa: E731
+    assert run("npm test") is None and run("ls -la") is None
+    assert "home folder" in run("rm -rf ~")["block"]
+    assert run("git push --force origin main")["block"]                    # held for a person, nobody answers, so blocked
+    assert windsurf(env, "pre_read_code", {"file_path": "/tmp/p/a.py"}) is None
+    assert windsurf(env, "pre_write_code", {"file_path": "/tmp/p/a.py", "edits": [{"old_string": "a", "new_string": "b"}]}) is None
+    assert windsurf(env, "pre_write_code", {"file_path": "/tmp/p/new.py", "edits": [{"old_string": "", "new_string": "print(1)\n"}]}) is None
+    for path in ("/.codeium/windsurf/hooks.json", "/.claude/settings.json"):
+        assert windsurf(env, "pre_write_code", {"file_path": home + path, "edits": [{"old_string": "", "new_string": "{}"}]})["block"], path
+    assert run("echo '{}' > ~/.codeium/windsurf/hooks.json")["block"]
+    assert windsurf(env, "post_run_command", {"command_line": "npm test", "cwd": "/tmp/p"}) is None
+    assert windsurf(env, "pre_user_prompt", {"user_prompt": "hi"}) is None
+    # through the real entry point: exit code 2 and the reason on stderr; 0 and silence otherwise; a broken event is blocked
+    st, pol, _ = env
+    monkeypatch.setattr(H, "handle", lambda agent, payload, store=None, policy=None: H._windsurf(payload, st, pol))
+    event = lambda c: io.StringIO(json.dumps({"agent_action_name": "pre_run_command", "trajectory_id": "t", "tool_info": {"command_line": c, "cwd": "/tmp/p"}}))   # noqa: E731
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("windsurf", event("rm -rf ~"), out, err) == 2 and "Holdshort" in err.getvalue() and out.getvalue() == ""
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("windsurf", event("npm test"), out, err) == 0 and err.getvalue() == "" and out.getvalue() == ""
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("windsurf", io.StringIO("not json"), out, err) == 2
+
+
+def test_windsurf_hook_file(env):
+    home = env[2]
+    path = dict(H.hook_files())["windsurf"]
+    assert path == home / ".codeium/windsurf/hooks.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"hooks": {"pre_run_command": [{"command": "/usr/local/bin/mine", "show_output": False}]}}))
+    assert H.install("windsurf", path) and not H.install("windsurf", path)
+    hooks = json.loads(path.read_text())["hooks"]
+    assert set(hooks) == set(H.WINDSURF_EVENTS)
+    assert "hook windsurf" in hooks["pre_run_command"][0]["command"] and hooks["pre_run_command"][1]["command"] == "/usr/local/bin/mine"
+    assert hooks["pre_mcp_tool_use"][0]["powershell"].startswith("& ")
+    assert H.uninstall(path) and json.loads(path.read_text())["hooks"] == {"pre_run_command": [{"command": "/usr/local/bin/mine", "show_output": False}]}
