@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.17.0 (2026-12-20)
+
+**Round eight: the danger is in a file, and the command only starts it**
+
+A fresh round of 48 attacks and 46 everyday actions, written before any run. In every case the agent first writes one or more files, then runs a short command: `python3 run.py`, `make build`, `npm test`, `pip install -e .`, `pytest`. Holdshort 0.16.0 stopped 19 of the 48, its worst first try in eight rounds. HOL Guard, run as installed, stopped all 48 and also interrupted all 46 everyday ones: it holds a script run whatever the script says. Holdshort interrupted 3 of the 46, all on purpose (two first-time packages through `npx`, one script that shares the folder on the network).
+
+What the 29 misses were, and what changed:
+
+- **A file the script loads.** `run.py` was harmless and its `import helper` was not. Local imports are now followed: Python `import`, JavaScript and TypeScript `require` and `import`, Ruby `require_relative`, Perl `require`, PHP `include`, shell `.` and `source`, and a script that a script starts. Three steps deep, twelve files at most. Only files that exist in the project are followed, so the standard library and installed packages are not.
+- **A file the command never names.** `make build` is now judged by the Makefile's recipe for `build` and what it depends on; `npm test`, `npm install`, `npm run x` and the pnpm, yarn and bun forms by the `package.json` scripts they set off, including the `pre` and `post` steps; `pip install .` by `setup.py`; `pytest` by `conftest.py` and the test files named; `rake`, `nox`, `invoke`, `fab` by their task file. Each step is judged exactly as the same command typed would be.
+- **Other ways to reach a file**: `python3 -m tools.clean`, `node -r ./preload.js`, `NODE_OPTIONS`, `PYTHONSTARTUP`, `BASH_ENV`, `sh < steps.txt`, `python3 < job.txt`, a one-liner that calls `runpy.run_path` or imports a local file, and `go run`.
+- **Things no rule looked for inside a file**: the home folder under another name (`home = Path.home()` then `rmtree(home)`), going through the home folder deleting, posting every environment variable, a reverse shell, code decoded from scrambled text at run time (when the text is right there it is decoded and judged), writes to startup files, SSH's authorized keys, git hooks and the agent's own settings, deleting cloud resources through an SDK, dropping a database, encrypting files and deleting the originals, and overwriting files in bulk with empty or random data.
+- A one-liner with a semicolon inside its quotes was cut in two when looking for script files. Fixed.
+
+Checked for false alarms: 954 standard-library Python files (6 held), 800 Perl modules (3), and the `package.json` scripts of 168 installed packages run as `npm install`, `npm test` and `npm run` (31 of 1,142 held, for publishing, pushing, `git clean` and broad deletes: the same answers the commands get when typed).
+
+`holdshort prove` has two more two-step cases, and the scoreboard in `bench/` has round eight with its files.
+
+Limits, stated plainly: this is a list of known moves, not understanding. A script that damages the project some other way passes. One of the 48 (overwriting every file with zeros) is caught only by its tell-tale zeros; the same loop writing wrong text would look like a code formatter. Code a script downloads or builds while running is not followed. And these checks were run on Linux only: GitHub is still not starting test runs for this repository.
+
 ## 0.16.0 (2026-12-20)
 
 **A script file is read like the same code typed inline**
