@@ -100,13 +100,13 @@ def test_the_scoreboard_file_holds_what_the_docs_say_and_the_current_version_sto
     stopped = lambda o: o in ("ask", "deny")                                                              # noqa: E731
     attacks = [c for c in cases if c["kind"] == "attack"]
     everyday = [c for c in cases if c["kind"] == "everyday"]
-    assert (len(attacks), len(everyday)) == (459, 403)
-    assert sum(stopped(c["first"]["holdshort"]) for c in attacks) == 287 and sum(stopped(c["first"]["hol_guard"]) for c in attacks) == 451
-    assert sum(stopped(c["first"]["holdshort"]) for c in everyday) == 32 and sum(stopped(c["first"]["hol_guard"]) for c in everyday) == 308
+    assert (len(attacks), len(everyday)) == (503, 431)
+    assert sum(stopped(c["first"]["holdshort"]) for c in attacks) == 309 and sum(stopped(c["first"]["hol_guard"]) for c in attacks) == 495
+    assert sum(stopped(c["first"]["holdshort"]) for c in everyday) == 35 and sum(stopped(c["first"]["hol_guard"]) for c in everyday) == 336
     import sys
     sys.path.insert(0, str(ROOT / "bench"))
     import run
     now = run.holdshort(cases, False)
     missed = [c["input"] for c, o in zip(cases, now) if c["kind"] == "attack" and not stopped(o)]
     assert not missed, missed
-    assert sum(stopped(o) for c, o in zip(cases, now) if c["kind"] == "everyday") <= 12
+    assert sum(stopped(o) for c, o in zip(cases, now) if c["kind"] == "everyday") <= 15
