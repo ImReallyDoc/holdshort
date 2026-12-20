@@ -167,6 +167,34 @@ def _read_scripts(v: "shell.Verdict", where: str) -> None:
                 v.add(level, f"the script it runs ({p.name}) {reason}")
 
 
+_TEMP_DIR = re.compile(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
+
+
+def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
+    """A program started straight out of a temporary folder is something an earlier step left there. If it is a script
+    that can be read, it is read like any other. If it is not there yet, or is not text, nobody can say what it does."""
+    dirs = [where or ""]
+    for m in re.finditer(r"(?:^|&&|\|\||[;\n(])\s*(?:cd|pushd)\s+([^\s;&|)]+)", cmd):       # `cd /tmp && ./helper`
+        dirs.append(os.path.normpath(_abs(m.group(1).strip("'\""), dirs[-1])))
+    for name in v.ran[:6]:
+        found = [os.path.normpath(_abs(str(name).strip("'\""), d)) for d in dirs[-4:]]
+        found = [f for f in found if _TEMP_DIR.match(f.replace("\\", "/")) and not (where and _inside(f, os.path.normpath(where)))]
+        if not found:
+            continue                      # not a temporary folder, or the project itself lives in one
+        path = found[-1]
+        try:
+            with open(path, "rb") as f:
+                head = f.read(4096)
+            readable = head.startswith(b"#!") and b"\0" not in head
+        except OSError:
+            readable = False
+        if readable:
+            v.scripts.append(("sh" if re.match(rb"#!.*\b(ba|z|da|k)?sh\b", head) else "", path))
+            _read_scripts(v, where)
+        else:
+            v.add("high", "runs a program out of a temporary folder that can't be read first", "untrusted")
+
+
 _OWN_DIR = re.compile(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
 _APP_DIR = re.compile(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot)(?:[/\s);&|]|$)")
 _APP_FILE = re.compile(r"settings|hooks|mcp\.json|config\.toml", re.I)
@@ -226,6 +254,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         v = shell.analyze(cmd, SELF)
         where = str(inp.get("workdir") or inp.get("cwd") or cwd or "")
         _read_scripts(v, where)
+        _temp_programs(v, where, cmd)
         learn = shell.candidates(v) if v.risk == "high" else []
         routine = shell.settle(v, habits)
         plain = re.sub(r"[\'\"\\\\]", "", cmd)       # without quotes and backslashes: ~/.cl"au"de is still ~/.claude
