@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.21.0 (2026-12-20)
+
+**A sixth coding agent: Factory Droid**
+
+- `holdshort wrap` now puts Holdshort in front of Factory Droid's own tools (`Execute`, `Create`, `Edit`, `ApplyPatch`, `Read`, `FetchUrl` and its MCP tools), the same way it does for the other five. Droid's events have the shape of Claude Code's under different tool names, so every existing check applies: the shell reading, files a command starts, strict mode, undo snapshots, the log.
+- Droid's "ask" answer only means "use your normal permissions", which at a high autonomy level is no question at all. Holdshort therefore never answers "ask" to Droid. A risky action is held and the question goes to the dashboard, as with Codex.
+- The hook is written to `~/.factory/hooks.json` when that file exists and to `~/.factory/settings.json` otherwise, because Droid lets an event in `hooks.json` replace the same event in `settings.json`. Droid's settings and hook files are protected like the other apps': an agent that tries to edit them is refused.
+- Built from Droid's published hook reference and tested against that format. It has not been run against the real app.
+- Fixed on the way: after `holdshort wrap`, Gemini CLI and Copilot CLI were each announced as "Claude Code". The message now names the right app.
+
 ## 0.20.0 (2026-12-20)
 
 **Round ten: knowing which file is about to run**
