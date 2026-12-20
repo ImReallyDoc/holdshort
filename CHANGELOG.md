@@ -24,6 +24,8 @@ Holdshort lets a program it has no rule for run, and logs it. That is why it is 
 
 Totals over seven rounds: 365 fresh attacks, 251 stopped on first try (HOL Guard 357); 320 everyday actions, 26 interrupted on first try (HOL Guard 225).
 
+**Windows:** a path such as `/tmp/helper` in a command counts as a temporary folder there too. The shells agents use on Windows (Git Bash, WSL) have a `/tmp`, and the rule for programs started out of a temporary folder had been reading it as a folder inside the project. The scoreboard test caught it on the Windows test run.
+
 **The README leads with what people feel first**: fewer questions, then the numbers, including the ones Holdshort loses, then trying it on your own history.
 
 ## 0.14.0 (2026-12-20)
