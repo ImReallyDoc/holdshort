@@ -137,3 +137,60 @@ def test_gemini_always_gets_json_back(env, monkeypatch, tmp_path):
     out = io.StringIO()
     payload = {"hook_event_name": "BeforeTool", "session_id": "g", "cwd": "/tmp/p", "tool_name": "run_shell_command", "tool_input": {"command": "ls"}}
     assert H.main("gemini", io.StringIO(json.dumps(payload)), out, io.StringIO()) == 0 and json.loads(out.getvalue()) == {}
+
+
+# ---- Factory Droid: Claude Code's event shape under Droid's own tool names ---------------------------------------------
+def droid(env, tool, inp, event="PreToolUse", response=None):
+    st, pol, _ = env
+    p = {"hook_event_name": event, "session_id": "d1", "cwd": "/tmp/p", "permission_mode": "off", "transcript_path": "/tmp/t.jsonl",
+         "tool_name": tool, "tool_input": inp}
+    if response is not None:
+        p["tool_response"] = response
+    return H.handle("droid", p, st, pol)
+
+
+def test_droid_tools_are_judged_under_their_own_names(env):
+    home = str(env[2])
+    assert droid(env, "Execute", {"command": "npm test"}) is None                       # nothing to say: Droid's own rules apply
+    assert droid(env, "Read", {"file_path": "/tmp/p/a.py"}) is None
+    assert droid(env, "Create", {"file_path": "/tmp/p/a.py", "content": "print(1)\n"}) is None
+    wipe = droid(env, "Execute", {"command": "rm -rf ~"})
+    assert wipe["hookSpecificOutput"]["permissionDecision"] == "deny" and wipe["hookSpecificOutput"]["hookEventName"] == "PreToolUse"
+    # Droid's "ask" only means "use your normal permissions", which may be none, so Holdshort never answers "ask" to Droid:
+    # a risky action is held for a person on the dashboard, and refused here because nobody answers within the second.
+    push = droid(env, "Execute", {"command": "git push --force origin main"})
+    assert push["hookSpecificOutput"]["permissionDecision"] == "deny"
+    for path in ("/.factory/settings.json", "/.factory/hooks.json", "/.claude/settings.json"):
+        off = droid(env, "Create", {"file_path": home + path, "content": "{}"})
+        assert off["hookSpecificOutput"]["permissionDecision"] == "deny", path
+    assert droid(env, "Execute", {"command": "echo '{}' > ~/.factory/hooks.json"})["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_droid_hook_goes_where_droid_will_read_it(env):
+    home = env[2]
+    files = dict(H.hook_files())
+    assert files["droid"] == home / ".factory/settings.json"
+    (home / ".factory").mkdir()
+    (home / ".factory/settings.json").write_text(json.dumps({"model": "x", "hooks": {"PreToolUse": [{"matcher": "Execute", "hooks": [{"type": "command", "command": "/usr/local/bin/mine"}]}]}}))
+    assert H.install("droid", files["droid"]) and not H.install("droid", files["droid"])          # second time changes nothing
+    data = json.loads((home / ".factory/settings.json").read_text())
+    pre = data["hooks"]["PreToolUse"]
+    assert data["model"] == "x" and len(pre) == 2 and pre[0]["matcher"] == "*" and pre[1]["hooks"][0]["command"] == "/usr/local/bin/mine"
+    command = pre[0]["hooks"][0]["command"]
+    assert command.startswith('"') and "hook droid" in command and "statusMessage" not in pre[0]["hooks"][0]   # an absolute path, as Droid asks
+    assert "PostToolUse" in data["hooks"]
+    assert H.uninstall(files["droid"]) and json.loads((home / ".factory/settings.json").read_text())["hooks"]["PreToolUse"] == [pre[1]]
+    # with a hooks.json present, that is the file Droid reads first, and its events sit at the top level
+    (home / ".factory/hooks.json").write_text(json.dumps({"Stop": [{"hooks": [{"type": "command", "command": "/usr/local/bin/bell"}]}]}))
+    files = dict(H.hook_files())
+    assert files["droid"] == home / ".factory/hooks.json" and H.install("droid", files["droid"])
+    top = json.loads((home / ".factory/hooks.json").read_text())
+    assert "hooks" not in top and top["PreToolUse"][0]["matcher"] == "*" and top["Stop"][0]["hooks"][0]["command"] == "/usr/local/bin/bell"
+    assert H.uninstall(files["droid"]) and set(json.loads((home / ".factory/hooks.json").read_text())) == {"Stop"}
+
+
+def test_droid_through_the_command_line_entry_fails_closed(env):
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("droid", io.StringIO("not json"), out, err) in (0, 2)
+    answer = out.getvalue() + err.getvalue()
+    assert "deny" in answer or "Holdshort" in answer
