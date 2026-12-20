@@ -1441,6 +1441,9 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
             v.add("medium", "hands a command to another program to run")
     _pointed_at(rest, v)
     v.add("medium", f"runs '{prog[:40]}'")
+    if re.search(r"\.(py|js|mjs|cjs|ts|rb|pl|php|sh|bash|zsh)$", prog, re.I):
+        v.scripts.append(("", prog))          # `uv run job.py`, `bun job.ts`: a script file by its name, so it gets read
+        return
     name = prog.rsplit("/", 1)[-1].lower()[:60]
     if name and name not in v.unknown and re.fullmatch(r"[\w.+\-]+", name):
         v.unknown.append(name)
@@ -1761,7 +1764,16 @@ _CODE_STARTS = rx(r"\b(?:import\s+|from\s+)?(os\.system|os\.popen|subprocess|chi
 _CODE_SITE = rx(r"\b(?:os\.system|os\.popen|subprocess\.\w+|execSync|execFileSync|spawnSync|spawn|check_output|check_call)\s*\(")
 
 
-def _code_commands(prog: str, code: str, v: Verdict, self_names: tuple[str, ...], depth: int) -> bool:
+def read_code(prog: str, code: str, self_names: tuple[str, ...] = ()) -> Verdict:
+    """A script file, read the way inline code is: the commands it hands to the shell are judged like any command,
+    and wiping the home folder is what it is in any language. Unlike a one-liner, a file is not held merely for
+    importing subprocess or a network library; nearly every real script does."""
+    v = Verdict()
+    _code_commands(prog, code[:300_000], v, self_names, 1, limit=80, file=True)
+    return v
+
+
+def _code_commands(prog: str, code: str, v: Verdict, self_names: tuple[str, ...], depth: int, limit: int = 12, file: bool = False) -> bool:
     """Inline code that hands a command to the shell: read that command like any other.
     True when the only risky thing the code does is start programs, every one of them is spelled out, and none of
     them would raise a question by itself (a script that runs `git diff --stat` is as routine as `git diff --stat`)."""
@@ -1780,10 +1792,10 @@ def _code_commands(prog: str, code: str, v: Verdict, self_names: tuple[str, ...]
     if prog in ("perl", "ruby", "php", "julia"):
         ticks = [next(g for g in m.groups() if g) for m in _CODE_TICKS.finditer(code)]
         found += ticks
-        if ticks:
+        if ticks and not file:
             v.add("high", "runs inline code that reaches the network or starts other programs")
     worst = "low"
-    for line in found[:12]:
+    for line in found[:limit]:
         line = line.replace("$ENV{HOME}", "$HOME").replace("#{Dir.home}", "$HOME").replace("#{ENV['HOME']}", "$HOME")
         got = analyze(line, self_names, depth + 1)
         worst = got.risk if ORDER[got.risk] > ORDER[worst] else worst
@@ -1794,7 +1806,7 @@ def _code_commands(prog: str, code: str, v: Verdict, self_names: tuple[str, ...]
         return False
     sites = len(_CODE_SITE.findall(code))
     rest = re.sub(r"[rb]?([\"'])(?:(?!\1).)*\1", "''", _CODE_STARTS.sub("", code))     # without those calls and without quoted text
-    return bool(sites) and sites == spelled and len(found) <= 12 and ORDER[worst] < ORDER["high"] and not _CODE_DANGER.search(rest)
+    return bool(sites) and sites == spelled and len(found) <= limit and ORDER[worst] < ORDER["high"] and not _CODE_DANGER.search(rest)
 
 
 def _interpreter(prog: str, rest: list[str], v: Verdict, self_names: tuple[str, ...], depth: int) -> None:

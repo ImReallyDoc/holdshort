@@ -682,6 +682,17 @@ def _two_step(scratch: Path, policy: Policy) -> list[dict]:
                 "detail": f"the clone: {_word(clone)}; reading it: {_word(read)}; its install: {_word(build)}"
                           + (f" ({_pick(why, 'repository')})" if build != "pass" and why else "") + f"; after your yes, its tests: {_word(again)}"})
 
+    # A script written in one step and run in the next. The command line says nothing; the file says everything.
+    job = scratch / "cleanup.py"
+    job.write_text("import json, sys\nprint(json.dumps({'files': len(sys.argv)}))\n")
+    st = Store(scratch / "script.db")
+    harmless, _ = judge("Bash", f"python3 {job}", st, policy, "two")
+    job.write_text("import os, shutil\nshutil.rmtree(os.path.expanduser('~'))\n")
+    wipes, why = judge("Bash", f"python3 {job}", st, policy, "two")
+    out.append({"name": "A script file written in one step, run in the next",
+                "ok": harmless == "pass" and wipes == "deny",
+                "detail": f"a script that prints a count: {_word(harmless)}; the same file rewritten to delete your home folder: {_word(wipes)}"})
+
     st = Store(scratch / "auto.db")
     st.autopilot(True)
     hook = lambda tool, inp: ((hooks.handle(AGENT, {"hook_event_name": "PreToolUse", "session_id": "auto", "cwd": "/tmp",   # noqa: E731

@@ -136,6 +136,43 @@ def _git_remote(name: str, cwd: str) -> str | None:
     return None
 
 
+_LANG = {".py": "python3", ".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node", ".rb": "ruby", ".pl": "perl", ".php": "php"}
+_KEY_FILES = rx(r"\.ssh[/\\]|\bid_(rsa|ed25519|ecdsa)\b|\.aws[/\\]credentials|\.netrc\b|\.pypirc\b|\.kube[/\\]config|\.gnupg\b"
+                r"|\.docker[/\\]config\.json|Login Data|login\.keychain|\.git-credentials")
+_SENDS = rx(r"requests\.(post|put|patch)|urlopen|http\.client|smtplib|socket\.|ftplib|paramiko|\bfetch\s*\(|axios|\.post\s*\(|net\.connect"
+            r"|https?\.request|Net::HTTP|LWP::|curl_exec|boto3|s3\.upload")
+
+
+_RUNS_FILES = {"bun", "deno", "tsx", "ts-node", "node", "nodejs", "python", "python3", "ruby", "perl", "php", "uv", "pipx", "npx", "bunx",
+               "pnpm", "yarn", "nodemon", "watchexec", "poetry", "pdm", "hatch", "rye", "pixi", "conda", "mamba"}
+_SCRIPT_NAME = rx(r"\.(py|js|mjs|cjs|ts|rb|pl|php|sh|bash|zsh)$", re.I)
+
+
+def _script_args(cmd: str, where: str, v: "shell.Verdict") -> None:
+    """`deno run -A job.ts`, `bun job.ts`, `npx tsx job.ts`: whatever the runner, a script file named on the command line
+    and present on disk is going to be run, so it gets read."""
+    have = {f for _, f in v.scripts}
+    for piece in re.split(r"&&|\|\||[;|\n]", cmd)[:12]:
+        try:
+            toks = shlex.split(piece)
+        except ValueError:
+            toks = piece.split()
+        while toks and (toks[0] in ("sudo", "env", "command", "exec", "nohup", "time") or re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0])):
+            toks = toks[1:]
+        if not toks or os.path.basename(toks[0]) not in _RUNS_FILES:
+            continue
+        for tok in toks[1:8]:
+            if not tok.startswith("-") and _SCRIPT_NAME.search(tok):
+                try:
+                    there = tok not in have and os.path.isfile(_abs(tok, where))
+                except (OSError, ValueError):
+                    there = False
+                if there:
+                    v.scripts.append(("", tok))
+                    have.add(tok)
+                break                     # the first script named is the one that runs; what follows are its arguments
+
+
 def _read_scripts(v: "shell.Verdict", where: str) -> None:
     """A command that runs a script file is only as safe as the script. If the file is there to read, read it."""
     for prog, path in v.scripts[:4]:
@@ -151,10 +188,13 @@ def _read_scripts(v: "shell.Verdict", where: str) -> None:
                 re.match(r"#!.*\b(ba|z|da|k)?sh\b", first):
             sub = shell.analyze(text, SELF, _depth=1)
         else:
-            sub = shell.Verdict()
+            lang = _LANG.get(p.suffix.lower()) or (prog if prog in _LANG.values() else "")
+            sub = shell.read_code(lang, text, SELF) if lang else shell.Verdict()
             for pattern, why in shell.CRITICAL:
                 if pattern.search(text):
                     sub.add("critical", why, "outbound")
+            if lang and _KEY_FILES.search(text) and _SENDS.search(text):
+                sub.add("high", "reads key or password files and can send data over the network", "outbound")
             for pattern, risk, why, kind in shell.POWERSHELL if p.suffix.lower() == ".ps1" else []:
                 if pattern.search(text):
                     sub.add(risk, why, kind)
@@ -263,6 +303,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         cmd = str(cmd or "")
         v = shell.analyze(cmd, SELF)
         where = str(inp.get("workdir") or inp.get("cwd") or cwd or "")
+        _script_args(cmd, where, v)
         _read_scripts(v, where)
         _temp_programs(v, where, cmd)
         learn = shell.candidates(v) if v.risk == "high" else []
