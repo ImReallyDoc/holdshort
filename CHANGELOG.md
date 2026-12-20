@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.0 (2026-12-20)
+
+**A seventh coding agent: Windsurf**
+
+- `holdshort wrap` now adds Holdshort to Windsurf's Cascade hooks (`~/.codeium/windsurf/hooks.json`; the product is now called Devin Desktop and still reads that file). Shell commands, file edits, file reads and MCP tool calls are checked before they happen.
+- Cascade hooks can only allow or block: exit code 2 blocks, and the agent is shown the reason. There is no way to make Windsurf ask. So a risky action is held and the question goes to the Holdshort dashboard; unanswered, it is blocked.
+- What Windsurf does not give a hook: a command's output and a file's contents. Holdshort therefore cannot scan those for hidden instructions in Windsurf, which it does in Claude Code. MCP results are scanned.
+- Windsurf's hook files are protected like the other apps'.
+- Built from the published hooks reference and tested against that format, including the exit codes through the real entry point. It has not been run against the real app.
+
+That makes seven: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, Factory Droid and Windsurf. None of the seven has yet run a working session through Holdshort; Claude Code's hook is installed on one Mac.
+
 ## 0.21.0 (2026-12-20)
 
 **A sixth coding agent: Factory Droid**

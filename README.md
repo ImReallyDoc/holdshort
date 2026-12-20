@@ -39,7 +39,7 @@ Build it from a checkout: `pip wheel . --no-deps -w dist && python packaging/mac
 ## Protect your real apps
 
 ```bash
-holdshort wrap          # puts Holdshort in front of every MCP server, and of the built-in tools of Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI and Factory Droid
+holdshort wrap          # puts Holdshort in front of every MCP server, and of the built-in tools of Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, Factory Droid and Windsurf
 holdshort dashboard     # opens your private dashboard link in the browser
 holdshort doctor        # checks everything is protected and tells you what to fix
 ```
@@ -189,7 +189,7 @@ Large companies are buying enterprise products for this. Individuals and small t
 | **Rug-pull protection** | Remembers each tool's definition. If it changes later, calls are held until you click "Trust new version". |
 | **Self-protection** | A tricked agent can't edit Holdshort's policy or log, or remove Holdshort from your app's config. |
 | **Tamper-evident audit log** | Every event is hash-chained. `holdshort verify` detects edits or deletions. Export as JSONL or CSV. |
-| **Coding agents' own tools** | Checks Claude Code's, Codex's, Cursor's, Gemini CLI's, GitHub Copilot CLI's and Factory Droid's shell commands, file edits and web fetches, not only their MCP servers. Reads what a command does instead of matching words in it. |
+| **Coding agents' own tools** | Checks Claude Code's, Codex's, Cursor's, Gemini CLI's, GitHub Copilot CLI's, Factory Droid's and Windsurf's shell commands, file edits and web fetches, not only their MCP servers. Reads what a command does instead of matching words in it. |
 | **Saved choices** | "Always allow" a harmless tool so you only get asked about things that matter. Dangerous arguments are still checked. |
 | **Local and remote servers** | Works with local (stdio) servers and remote ones over HTTPS (Streamable HTTP). |
 
