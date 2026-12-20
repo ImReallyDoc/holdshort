@@ -55,6 +55,8 @@ Text that is only data is left alone: a commit message or a search pattern that 
 
 By default a program Holdshort has no rule for runs and is logged. That keeps it quiet, and it is also how new attacks get through. `holdshort strict on` changes that one thing: a program with no rule is held the first time an agent runs it, and remembered after your yes. Programs your agents already ran through Holdshort count as known, so turning it on after a week of use asks about very little. Across 565 everyday test actions, with each yes remembered, strict mode asked 15 extra questions, one for each program it had not seen.
 
+Since 0.19 strict mode does the same for files. When a command runs a script, or a step kept in a Makefile, `package.json` or another task file, strict mode asks the first time it sees that file as it reads now, and remembers the answer by the file's contents. Run it again unchanged and nothing is asked; change one line and it asks again. This is for the case reading cannot settle: a script can do damage in ways no list of known moves covers. The cost is real. An agent that writes and runs many small scripts will ask about each new one, so this suits people who would rather answer than wonder.
+
 Turning it on needs nobody's leave; turning it off needs a person at the keyboard, and an agent that tries is refused. A policy file can force it either way with `unknown_programs = "ask"` or `"allow"`.
 
 ### One command downloads, a later one runs
