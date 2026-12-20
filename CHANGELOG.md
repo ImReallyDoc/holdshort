@@ -21,6 +21,14 @@ On 112 fresh everyday actions Holdshort interrupted 3 (HOL Guard 81); all three 
 
 Across all six rounds: 317 fresh attack commands, 207 stopped on first try (HOL Guard 309). `holdshort prove` now runs 305 attacks and 281 everyday actions.
 
+**Windows**
+
+- Secret and key files are recognised when the path uses backslashes. Before this, a file tool writing `C:\Users\me\.ssh\authorized_keys` was not treated as touching a key file; the first test run on Windows caught it. Every file-tool attack in the attack test is now also replayed with a Windows-style path.
+
+**Fewer false alarms**
+
+- The rule for a program picked with a wildcard no longer fires on shell `case` patterns and awk patterns. Run over 21,272 lines from 850 real shell scripts, 0.12.0 asks about 31 lines that 0.10.3 let through and lets through 6 that it asked about.
+
 **The old name**
 
 - The repository no longer has a `belay` folder at the top; the two-line forwarder that keeps an old install working lives in `compat/`.
