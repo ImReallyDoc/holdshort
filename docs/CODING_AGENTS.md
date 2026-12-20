@@ -1,6 +1,6 @@
 # Coding agents: the shell and file tools too
 
-MCP servers are only part of what a coding agent can do. Claude Code, Codex, Cursor, Gemini CLI and GitHub Copilot CLI run terminal commands, edit files and fetch web pages with tools built into the app, and none of that passes through an MCP server. Since 0.8, Holdshort checks those too.
+MCP servers are only part of what a coding agent can do. Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI and Factory Droid run terminal commands, edit files and fetch web pages with tools built into the app, and none of that passes through an MCP server. Since 0.8, Holdshort checks those too.
 
 ```bash
 holdshort wrap        # also adds Holdshort's hook to every coding agent it finds
@@ -76,8 +76,9 @@ After a tool runs, Holdshort scans the result (a file's contents, a command's ou
 | **Cursor** (beta) | Same as Codex: Holdshort holds the action and asks on the dashboard or phone. |
 | **Gemini CLI** (new, untested against the real app) | Gemini's hooks can deny but not ask, so Holdshort holds the action and asks on the dashboard. When Holdshort has nothing to say it stays silent, and Gemini's own confirmation still applies. |
 | **GitHub Copilot CLI** (new, untested against the real app) | Holdshort tells Copilot to ask you, with Holdshort's reason shown. In Copilot's own autopilot mode, Copilot treats that question as a refusal. |
+| **Factory Droid** (new, untested against the real app) | Droid's hooks can say allow, deny or ask, but its "ask" only means "use your normal permissions", which at a high autonomy level is no question at all. So Holdshort never answers "ask" to Droid: it holds the action and asks on the dashboard, as with Codex. The hook goes into `~/.factory/hooks.json` if that file exists, because Droid reads it ahead of `settings.json`. |
 
-Gemini CLI and Copilot CLI support is built from each app's published hook reference ([Gemini CLI](https://geminicli.com/docs/hooks/reference/), [Copilot](https://docs.github.com/en/copilot/reference/hooks-reference)) and tested against those formats. Copilot's reference doesn't list its tools' argument names, so Holdshort looks for the command and the file path under the usual names and asks when it can't find them.
+Factory Droid support is built from [its hook reference](https://docs.factory.com/harness/hooks), which documents the fields of its shell and file-creation tools and not of its edit, patch and fetch tools; Holdshort looks for those under the usual names. Gemini CLI and Copilot CLI support is built from each app's published hook reference ([Gemini CLI](https://geminicli.com/docs/hooks/reference/), [Copilot](https://docs.github.com/en/copilot/reference/hooks-reference)) and tested against those formats. Copilot's reference doesn't list its tools' argument names, so Holdshort looks for the command and the file path under the usual names and asks when it can't find them.
 
 To always be asked in Holdshort (useful for unattended or headless runs), set this in `~/.holdshort/policy.toml`:
 
