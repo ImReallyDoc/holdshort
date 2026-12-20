@@ -40,8 +40,9 @@ DANGEROUS_ARGS = [
     (re.compile(r"\bdelete\s+from\s+\w+\s*(;|$)", re.I), "deletes every row in a table"),
     (re.compile(r"\bmkfs\b|\bdd\s+if=", re.I), "can wipe a disk"),
     (re.compile(r"chmod\s+-R\s+777", re.I), "makes files world-writable"),
-    (re.compile(r"(id_(rsa|ed25519)(?!\.pub)\b|\.aws(/credentials|/sso|/cli|/?(?=[\s\"'\\]|$))|\.ssh/(?!known_hosts\b|[\w.\-]*\.pub\b)|\.env\b|\.npmrc|\.pypirc"
-                r"|\.config/gcloud|\.azure/|\.oci/|\.terraform\.d/credentials|\.cargo/credentials|\.gem/credentials)", re.I), "touches secret or key files"),
+    # [/\\]+ and not "/": a Windows path arrives with backslashes, doubled once it is inside JSON
+    (re.compile(r"(id_(rsa|ed25519)(?!\.pub)\b|\.aws([/\\]+(credentials|sso|cli)|[/\\]*(?=[\s\"']|\\+[\"']|$))|\.ssh[/\\]+(?![/\\]|known_hosts\b|[\w.\-]*\.pub\b)|\.env\b|\.npmrc|\.pypirc"
+                r"|\.config[/\\]+gcloud|\.azure[/\\]+|\.oci[/\\]+|\.terraform\.d[/\\]+credentials|\.cargo[/\\]+credentials|\.gem[/\\]+credentials)", re.I), "touches secret or key files"),
     (re.compile(r"\b(AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"),
      "contains what looks like a secret key"),
 ]

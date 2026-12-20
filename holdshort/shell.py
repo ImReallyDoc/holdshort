@@ -995,7 +995,9 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     flags = _flags(rest)
     longs = {t.split("=")[0] for t in rest if t.startswith("--")}
 
-    if "$" in toks[0] or "`" in toks[0] or (toks[0].startswith(("/", "~", "./")) and re.search(r"[?*]|\[.+\]", toks[0]) and not toks[0].endswith(")") and " " not in toks[0]):
+    if "$" in toks[0] or "`" in toks[0] or (toks[0].startswith(("/", "~", "./")) and " " not in toks[0] and toks[1:2] not in ([")"], ["|"]) and not re.search(r"[\^$(|\\]", toks[0])
+                                              and re.search(r"[A-Za-z]", toks[0].rsplit("/", 1)[-1])
+                                              and re.search(r"[?*]|\[[^\]]+\]", toks[0].rsplit("/", 1)[-1]) and not toks[0].endswith(")")):
         v.add("high", HIDDEN_PROGRAM)       # `/bin/r? -rf ~`: the shell fills in the name
         return
     if low in LOOKUPS:
