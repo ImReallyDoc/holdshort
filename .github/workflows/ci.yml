@@ -1,0 +1,161 @@
+name: tests
+on:
+  push:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**", "LICENSE"]
+permissions:
+  contents: read
+# A newer push replaces an older run that is still going.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  # The test suite, plus the real installer script for each system run against a live test server.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.13"}
+          - {os: windows-latest, python: "3.13"}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      HOLDSHORT_TEST_INSTALLERS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: pip install -e ".[dev]" ./cloud
+      - name: Test
+        run: pytest -q -rs
+      # The hook command that `holdshort wrap` writes, run through this system's shell from inside a project folder.
+      - name: Hook, run the way a coding agent runs it
+        run: python tests/hook_smoke.py
+
+  # `holdshort harden` run for real, with admin rights, then checked as an ordinary user.
+  lockdown:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the agent
+        run: |
+          pip wheel . --no-deps -q -w dist
+          pip install -q .
+      - name: Lock down (Linux, macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -eu
+          holdshort harden -o lockdown.sh
+          WHEEL="$(ls "$PWD"/dist/holdshort-*.whl)[cloud]"
+          if [ "$RUNNER_OS" = macOS ]; then
+            PY=/opt/homebrew/bin/python3; [ -x "$PY" ] || PY="$(command -v python3)"
+          else
+            PY=/usr/bin/python3; "$PY" -c 'import ensurepip' 2>/dev/null || sudo apt-get install -y -qq python3-venv
+          fi
+          echo "Using $PY ($("$PY" --version))"
+          sudo HOLDSHORT_PYTHON="$PY" HOLDSHORT_WHEEL="$WHEEL" sh lockdown.sh
+          echo "--- running it a second time must also work (that is the upgrade path)"
+          sudo HOLDSHORT_PYTHON="$PY" HOLDSHORT_WHEEL="$WHEEL" sh lockdown.sh
+      - name: Lock down (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          holdshort harden -o lockdown.ps1
+          $env:HOLDSHORT_WHEEL = "$((Get-Item dist\holdshort-*.whl).FullName)[cloud]"
+          $env:HOLDSHORT_PYTHON = (Get-Command python).Source
+          Write-Host "Using $env:HOLDSHORT_PYTHON"
+          powershell -NoProfile -ExecutionPolicy Bypass -File lockdown.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "--- running it a second time must also work (that is the upgrade path)"
+          powershell -NoProfile -ExecutionPolicy Bypass -File lockdown.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Check the result as an ordinary user would see it
+        run: python tests/lockdown_check.py
+      - name: Why did it fail? (Linux)
+        if: failure() && runner.os == 'Linux'
+        run: sudo journalctl -u holdshort-gateway -n 40 --no-pager || true
+      - name: Why did it fail? (macOS)
+        if: failure() && runner.os == 'macOS'
+        run: |
+          sudo launchctl print system/com.holdshort.gateway | head -40 || true
+          echo "--- log"; sudo tail -n 40 /var/holdshort/gateway.log || true
+          echo "--- listening"; sudo lsof -nP -iTCP:7788 || true
+          echo "--- processes"; ps -axo pid,user,etime,command | grep -i '[b]elay' || true
+          PID=$(sudo launchctl print system/com.holdshort.gateway | awk '/pid = /{print $3; exit}')
+          if [ -n "$PID" ]; then echo "--- where is it stuck"; sudo sample "$PID" 2 -mayDie 2>/dev/null | head -70 || true; fi
+      - name: Why did it fail? (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          Get-ScheduledTask -TaskName "Holdshort Gateway" -ErrorAction SilentlyContinue | Format-List TaskName, State
+          Get-ScheduledTask -TaskName "Holdshort Gateway" -ErrorAction SilentlyContinue | Get-ScheduledTaskInfo | Format-List
+          schtasks /Run /TN "Holdshort Gateway"
+          Start-Sleep 5
+          schtasks /Query /TN "Holdshort Gateway" /V /FO LIST | Select-String "Status", "Last Result", "Run As User", "Logon Mode"
+          icacls "$env:ProgramData\Holdshort"
+
+  # The server image: build it, boot it locked down the way the compose files do, and ask it for pages.
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t holdshort-cloud .
+      - name: The compose files are valid
+        run: |
+          HOLDSHORT_DOMAIN=app.example.com TUNNEL_TOKEN=x docker compose -f deploy/cloudflare/docker-compose.yml config -q
+          HOLDSHORT_DOMAIN=app.example.com docker compose -f deploy/docker-compose.yml config -q
+          sh -n deploy/cloudflare/setup.sh
+      - name: Boot it read-only with every privilege dropped
+        run: |
+          docker run -d --name holdshort --read-only --tmpfs /tmp --cap-drop ALL \
+            --security-opt no-new-privileges:true -v holdshort-data:/data \
+            -e HOLDSHORT_PUBLIC_URL=https://app.example.com -e HOLDSHORT_BEHIND_CLOUDFLARE=1 -e 'HOLDSHORT_TRUSTED_PROXIES=*' \
+            -p 127.0.0.1:8000:8000 holdshort-cloud
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/api/v1/server-key && break; sleep 2; done
+          for p in / /pricing /security /signup /login /install.sh /install.ps1 /api/v1/agent /static/app.css; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:8000$p"); echo "$code $p"; [ "$code" = 200 ]
+          done
+          test "$(docker exec holdshort id -u)" = 10001
+          docker exec holdshort holdshort-cloud outbox
+          echo "--- it must come back with its data after a restart"
+          docker restart holdshort >/dev/null
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/api/v1/server-key && break; sleep 2; done
+          curl -fsS -o /dev/null http://127.0.0.1:8000/
+      - name: Why did it fail?
+        if: failure()
+        run: docker logs --tail 60 holdshort || true
+  # Holdshort in front of the official MCP servers: every result must match a direct connection.
+  real-servers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install -e ".[dev]" ./cloud
+          npm install --prefix "$RUNNER_TEMP/mcp" @modelcontextprotocol/server-filesystem@1.0.0 @modelcontextprotocol/server-everything@1.0.0 @modelcontextprotocol/server-memory@1.0.0
+      - name: Compare with a direct connection
+        run: python tests/real_servers.py "$RUNNER_TEMP/mcp/node_modules/.bin"
