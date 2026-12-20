@@ -31,7 +31,7 @@ from .policy import Policy
 from .store import Store, warn
 from ._lite import rx
 
-AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid"}
+AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid", "windsurf": "Windsurf"}
 SELF = ("holdshort", "belay")     # the old name still runs it, so the old name is protected the same way
 
 SHELL_TOOLS = {"bash", "powershell", "shell", "local_shell", "exec_command", "run_terminal_cmd", "terminal", "exec", "unified_exec",
@@ -369,7 +369,7 @@ _WRITE_OP = rx(r"open\([^\n]{0,160}?,\s*['\"][wa]\+?b?\+?['\"]|\.write_text\(|\.
                r"\bopen\s*\(\s*(?:my\s+)?\$\w+\s*,\s*['\"]>|shutil\.(?:copy|move)|os\.rename|os\.replace|renameSync|copyFileSync")
 _JOINED = rx(shell._HOME + r"((?:\s*(?:[/,+.]|\.\./)\s*['\"][^'\"\n]{1,80}['\"]){1,5})")
 _LITERAL = rx(r"""['"]((?:~|\$HOME|\$\{HOME\}|/etc|/Library|/var/spool|\.git|\.)/?[^'"\n]{1,160})['"]""")
-_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|holdshort|belay)(/|$)")
+_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|holdshort|belay)(/|$)")
 
 
 def _touches(text: str) -> list[str]:
@@ -916,7 +916,7 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
 
 
 _OWN_DIR = rx(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
-_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory)(?:[/\s);&|]|$)")
+_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf)(?:[/\s);&|]|$)")
 _APP_FILE = rx(r"settings|hooks|mcp\.json|config\.toml", re.I)
 # Session transcripts are what `holdshort learn` reads to find the commands a person always allows, so an agent may not
 # write them (the app writes them itself, not through a tool). Other files there, such as the agent's notes, are fine.
@@ -936,7 +936,8 @@ def _reaches_protected(plain: str, read_only: bool) -> str | None:
     m = _APP_DIR.search(plain)
     if m and _APP_FILE.search(plain):
         return {"claude": "~/.claude/settings", "codex": "~/.codex/hooks.json", "cursor": "~/.cursor/hooks.json",
-                "gemini": "~/.gemini/settings.json", "copilot": "~/.copilot/settings.json", "factory": "~/.factory/settings.json"}[m.group(1)]
+                "gemini": "~/.gemini/settings.json", "copilot": "~/.copilot/settings.json", "factory": "~/.factory/settings.json",
+                "codeium": "~/.codeium/windsurf/hooks.json", "windsurf": ".windsurf/hooks.json"}[m.group(1)]
     return None
 
 
@@ -1536,6 +1537,47 @@ def _made_by_agent(tool_name) -> bool:
     return str(tool_name or "").lower() in WRITE_TOOLS | DELETE_TOOLS | {"apply_patch"}
 
 
+WINDSURF_EVENTS = {"pre_run_command": True, "pre_write_code": True, "pre_read_code": True, "pre_mcp_tool_use": True,
+                   "post_run_command": False, "post_write_code": False, "post_mcp_tool_use": False}
+
+
+def _windsurf(payload: dict, store: Store, policy: Policy) -> dict | None:
+    """Windsurf (now Devin Desktop) Cascade hooks: one event per kind of action, the details under `tool_info`. A pre-hook can
+    only let the action run or block it (exit code 2, the reason on stderr), so Holdshort does its own asking."""
+    event = str(payload.get("agent_action_name") or "")
+    if event not in WINDSURF_EVENTS:
+        return None
+    info = payload.get("tool_info") if isinstance(payload.get("tool_info"), dict) else {}
+    session = str(payload.get("trajectory_id") or "")
+    cwd = str(info.get("cwd") or os.getcwd())                 # hooks start in the workspace folder unless told otherwise
+    response = None
+    if event.endswith("_run_command"):
+        action = describe("windsurf", "Bash", {"command": info.get("command_line", "")}, cwd, habits=habits_for(store, policy))
+    elif event.endswith("_write_code"):
+        edits = [e for e in info.get("edits") or [] if isinstance(e, dict)]
+        path = info.get("file_path", "")
+        if len(edits) == 1 and not edits[0].get("old_string"):
+            action = describe("windsurf", "Write", {"file_path": path, "content": edits[0].get("new_string", "")}, cwd)
+        else:
+            action = describe("windsurf", "MultiEdit", {"file_path": path, "edits": edits}, cwd)
+    elif event.endswith("_read_code"):
+        action = describe("windsurf", "Read", {"file_path": info.get("file_path", "")}, cwd)
+    else:
+        action = describe("windsurf", str(info.get("mcp_tool_name") or ""), info.get("mcp_tool_arguments") or {}, cwd,
+                          str(info.get("mcp_server_name") or "mcp"))
+        response = info.get("mcp_result")
+    if action is None:
+        return None
+    if WINDSURF_EVENTS[event]:
+        outcome, text = decide("windsurf", action, session, True, False, store, policy)
+        return {"block": text} if outcome == "deny" else None
+    if event == "post_write_code":
+        _wrote(action, store)
+        return None
+    after("windsurf", action, response, session, store, policy)
+    return None
+
+
 def _cursor(payload: dict, store: Store, policy: Policy) -> dict | None:
     event = str(payload.get("hook_event_name") or "")
     session = str(payload.get("conversation_id") or "")
@@ -1608,12 +1650,16 @@ def handle(agent: str, payload: dict, store: Store | None = None, policy: Policy
         return _gemini(payload, store, policy)
     if agent == "copilot":
         return _copilot(payload, store, policy)
+    if agent == "windsurf":
+        return _windsurf(payload, store, policy)
     return _claude_like(agent, payload, store, policy)
 
 
 def blocks(agent: str, payload) -> bool:
     """Is this an event where a wrong answer lets an action through (so errors must fail closed)?"""
     event = str(payload.get("hook_event_name") or "") if isinstance(payload, dict) else ""
+    if agent == "windsurf":
+        return not isinstance(payload, dict) or not str(payload.get("agent_action_name") or "").startswith("post_")
     if agent == "copilot" and not event and isinstance(payload, dict) and ("toolResult" in payload or "tool_result" in payload):
         return False
     return event in ("PreToolUse", "", "beforeShellExecution", "beforeMCPExecution", "beforeReadFile", "preToolUse", "BeforeTool")
@@ -1629,6 +1675,12 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
         answer = handle(agent, payload)
         if answer is None and agent == "gemini":
             answer = {}                     # Gemini CLI reads its answer as JSON every time; {} says "nothing to add"
+        if agent == "windsurf":             # Windsurf reads the exit code, and shows the agent what is on stderr
+            _maybe_sync()
+            if answer and answer.get("block"):
+                print(answer["block"], file=stderr)
+                return 2
+            return 0
         if answer is not None:
             stdout.write(json.dumps(answer))
             stdout.flush()
@@ -1695,7 +1747,8 @@ def hook_files() -> list[tuple[str, Path]]:
             ("cursor", home / ".cursor/hooks.json"), ("gemini", home / ".gemini/settings.json"),
             ("copilot", home / ".copilot/settings.json"),
             # Droid reads hooks.json ahead of settings.json: an event set there replaces the same event in settings.json
-            ("droid", home / ".factory/hooks.json" if (home / ".factory/hooks.json").exists() else home / ".factory/settings.json")]
+            ("droid", home / ".factory/hooks.json" if (home / ".factory/hooks.json").exists() else home / ".factory/settings.json"),
+            ("windsurf", home / ".codeium/windsurf/hooks.json")]
 
 
 def _is_ours(entry) -> bool:
@@ -1742,6 +1795,10 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
             kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
             hooks[event] = [{"type": "command", "bash": _command(agent), "powershell": "& " + _command(agent),
                              "timeoutSec": TIMEOUT if blocking else 60}] + kept
+    elif agent == "windsurf":
+        for event in WINDSURF_EVENTS:
+            kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
+            hooks[event] = [{"command": _command(agent), "powershell": "& " + _command(agent), "show_output": True}] + kept
     elif agent == "cursor":
         data.setdefault("version", 1)
         for event, blocking in CURSOR_EVENTS.items():

@@ -294,7 +294,9 @@ def _add_hooks(strict: bool, only: str | None = None) -> int:
             print("Cursor: Holdshort now checks its shell commands, file changes and MCP calls (beta).")
         else:
             print(f"{AGENTS[agent]}: Holdshort now checks its shell commands, file changes and web fetches."
-                  + ("" if agent == "claude-code" else " (built from the app's hook documentation; not yet run against the app itself)"))
+                  + ("" if agent == "claude-code" else " (built from the app's hook documentation; not yet run against the app itself)")
+                  + ("\n          Windsurf can only block or allow, so questions about its actions appear on the Holdshort dashboard."
+                     if agent == "windsurf" else ""))
     store._set("hooks_installed", sorted(known))
     return n
 
