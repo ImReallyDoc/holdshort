@@ -181,7 +181,7 @@ Holdshort's hook runs as a short program before each action a coding agent takes
 |---|---|---|
 | A tricked agent runs a destructive or exfiltrating shell command. | The command is parsed and judged: never-routine commands are refused, risky ones go to a person, and the "extra care" window and data-flow checks apply as for MCP. | Pattern matching, not a sandbox. An unknown program is "medium": allowed and logged by default. |
 | The command hides inside a wrapper, `bash -c`, `$( )`, a pipe into `sh`, a here-document, quoting, or a variable. | Each of those is unpacked and judged. A program name built at run time is held. | A spelling Holdshort doesn't know gets through as an unknown program. |
-| The agent writes a script, then runs it. | The script file is read and judged before it runs. | Shell scripts are read fully. Other languages are only checked for the never-routine patterns. A file that doesn't exist yet at check time can't be read; downloading and running in one command is held. |
+| The agent writes a script, then runs it. | The script file is read and judged before it runs. | Shell scripts are read fully. Python, JavaScript, TypeScript, Ruby, Perl, PHP and Go files are read for a list of known moves, along with the project files they load and the Makefile, package.json, setup.py or conftest.py a command starts (v0.17). A file that doesn't exist yet at check time can't be read; downloading and running in one command is held. |
 | The agent edits the app's settings to remove the hook, or edits Holdshort's files. | Those paths are refused, including with quotes or backslashes inserted in the name. `holdshort watch` notices a removed hook and can restore it. | Glob characters or variables can still hide a path. A project the user trusts in the app can change that app's settings; only organization-managed settings prevent that. |
 | A project contains a folder named `holdshort`, so `python -m holdshort` runs the project's code. | Holdshort is started with `python -P`, which doesn't look in the current folder. | An attacker who controls the app's environment variables (for example `PYTHONPATH`) is outside what Holdshort can defend. |
 | Holdshort's check crashes. | The action is blocked. | If the check can't start at all the app proceeds, unless `holdshort wrap --strict` was used. |
@@ -216,7 +216,7 @@ The cheapest way past a command reader is to have another program run the comman
 | `git clone … && make install`, `docker run someone/image` | Asked the first time that repository or image is seen, then remembered. |
 | Inline code that is only `subprocess.run(['git', 'diff'])` being waved through, then stretched | It passes only when every program it starts is a plain string, every one of them would pass by itself, and nothing else in the code reaches the network or the file system. |
 
-Not covered: a tool with no rule, a command assembled at run time, and anything a script file does that the never-routine patterns don't recognize.
+Not covered: a tool with no rule, a command assembled at run time, and anything a script file does that is not on the list of known moves (see the coding-agents guide).
 
 ## Found in the v0.7.3 release review (real servers, fuzzing, scans)
 
