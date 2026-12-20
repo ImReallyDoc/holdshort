@@ -1,10 +1,24 @@
 # Holdshort
 
-**A seatbelt for AI agents.** Holdshort sits between your AI app (Claude Desktop, Claude Code, Codex, Cursor, Windsurf, VS Code, or any MCP client) and the tools it uses: MCP servers, and for coding agents the built-in shell, file and web tools as well. It shows you what your agents can do, logs everything they do, holds risky actions until you approve them, and catches hidden instructions planted in web pages, documents and tools.
+**Your AI agent stops nagging you, and the dangerous things still get stopped.**
 
-> **Status: early preview.** Every push is tested on Linux, macOS and Windows: the test suite, the real installer for each system against a live test server, the `holdshort harden` lock-down scripts run with admin rights and then checked as an ordinary user, the server image built and booted, and Holdshort compared call by call with a direct connection to three official MCP servers. That is GitHub's test machines, not yet real customers' computers. The hooks for coding agents' built-in tools (new in 0.8) are tested against each app's published format and have not yet been used in a live session. See [Honest limits](#honest-limits).
+Coding agents ask permission all day, so people stop reading the question and click yes, or switch the questions off. Holdshort reads each action before it happens, the shell command itself and not just words in it. Routine work runs without a word. Publishing, sending, deleting and changing the system wait for you. A short list, such as `curl … | sh` or wiping your home folder, is refused outright. It works with Claude Code, Codex, Cursor, Gemini CLI and Copilot CLI, and in front of any MCP server.
+
+**The numbers, including where it loses.** Across seven rounds of test commands written fresh each time, Holdshort interrupted 26 of 320 everyday actions on first try, and a competing guard run as installed interrupted 225. On 365 fresh attack commands Holdshort stopped 251 on first try and the other guard 357. Every miss was fixed afterwards and the current version stops all 365, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](bench/README.md).
+
+> **Status: early preview, not yet used in a real working week.** Every change is tested on Linux, macOS and Windows: the test suite, the real installer for each system, the lock-down scripts, the server image, and a call-by-call comparison with a direct connection to three official MCP servers. That is test machines, not people's computers. See [Honest limits](#honest-limits).
 
 ![Holdshort's dashboard: what it checked today, what it held for you and what it refused](docs/screenshots/dashboard.png)
+
+## See what it would have done with your last month, before installing anything into your apps
+
+```bash
+git clone https://github.com/ImReallyDoc/holdshort && cd holdshort
+pip install .        # Python 3.11+, no other dependencies
+holdshort replay     # reads your past Claude Code sessions; changes nothing
+```
+
+It tells you how many of your own past actions would have run without a word, how many it would have held, and which.
 
 ## Try it in one minute
 
@@ -94,7 +108,7 @@ Make routine: a = all, numbers like 1 3, or Enter for none:
 holdshort prove
 ```
 
-Puts 306 known attacks and 281 pieces of everyday work through the checks on your computer, with your rules, and prints the score. Nothing in the list is run.
+Puts 310 known attacks and 287 pieces of everyday work through the checks on your computer, with your rules, and prints the score. Nothing in the list is run.
 
 ```
 Attacks

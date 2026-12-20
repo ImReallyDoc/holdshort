@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.15.0 (2026-12-20)
+
+**Strict mode**
+
+Holdshort lets a program it has no rule for run, and logs it. That is why it is quiet, and it is the main way fresh attacks have got past it. `holdshort strict on` holds such a program the first time an agent runs it and remembers it after a yes. What your agents already ran through Holdshort is known from the start.
+
+- Measured on 565 everyday actions from the built-in list and four comparison rounds, with each yes remembered: 15 extra questions, one per program not seen before.
+- On round seven's fresh attacks (below), strict mode stopped 46 of 48 on first try; the default stopped 44.
+- Off by default. Turning it off needs a person at the keyboard; an agent that runs `holdshort strict off` is refused. A policy file can force it on or off.
+- `holdshort doctor` says whether it is on.
+
+**Round seven, and the scoreboard is in the repository**
+
+48 attack commands and 36 everyday ones, written before either tool saw them: other tools' saved secrets, cloud uploads, databases, containers, scheduled jobs, shells handed to another computer, watching the screen and keyboard.
+
+- First try: Holdshort stopped 44 of 48 (46 in strict mode), HOL Guard 3.62.0 all 48. Holdshort interrupted 7 of the 36 everyday actions, HOL Guard 24.
+- The four misses, now closed: deleting a storage bucket (`aws s3 rb`), a `pip.conf` that points installs at another server, a shell handed over through `openssl s_client`, and `script` recording the terminal to a hidden file.
+- Six of the seven interruptions were mistakes, now fixed: `redis-cli ping` and a `get`, `mongosh --eval 'db.stats()'`, `security find-certificate`, `at -l`, `socat -V`. The seventh, `python3 -m http.server`, shares the folder with the network and still asks.
+- Writing a package manager's settings file (`pip.conf`, `.npmrc`, `.cargo/config.toml` and others) so that it downloads from an unfamiliar server asks.
+- All seven rounds are in `bench/`: 365 attacks and 320 everyday actions, each with both tools' recorded first-try answer, and `bench/run.py`, which reruns them against the current Holdshort and against any other tool that speaks Claude Code's hook protocol. A test fails if the file stops matching the published totals or if the current version lets any of the 365 through.
+- `holdshort prove` runs 310 attacks and 287 everyday actions now.
+
+Totals over seven rounds: 365 fresh attacks, 251 stopped on first try (HOL Guard 357); 320 everyday actions, 26 interrupted on first try (HOL Guard 225).
+
+**The README leads with what people feel first**: fewer questions, then the numbers, including the ones Holdshort loses, then trying it on your own history.
+
 ## 0.14.0 (2026-12-20)
 
 **A third faster**
