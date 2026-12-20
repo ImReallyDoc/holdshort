@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.20.0 (2026-12-20)
+
+**Round ten: knowing which file is about to run**
+
+The third fresh round in a row on files, and the first test of the widened strict mode. This time each file's contents were plain (delete the home folder, nothing hidden) and the way it got started was not: a loop, `find -exec`, `xargs`, a git subcommand, a web server loading a module, a settings file for another tool. 44 attacks and 28 everyday actions.
+
+First try, on 0.19.0: default mode stopped 22 of 44. Strict mode stopped 32 of 44 and interrupted 16 of the 28 everyday actions. HOL Guard stopped all 44 and interrupted all 28. Default mode interrupted 3 of the 28, under rules that were already there on purpose.
+
+What the round showed: strict mode can only ask about a file Holdshort knows is being run. In 12 of the 44 it did not know, so strict mode said nothing. Reading a file was never the whole problem; finding it is the other half.
+
+What changed:
+
+- **A script handed to a program Holdshort does not know is read.** Until now a file was read only when a known interpreter or runner started it. Now the rule is the other way round: unless the program is one that only looks at, edits, moves or checks files (`cat`, `grep`, `git add`, `ruff`, `shellcheck`, `tar` and a few hundred more), a script file on its command line is read. `streamlit run dash.py`, `scrapy runspider spider.py`, `mix run x.exs` and tools nobody has listed are covered by the one rule.
+- **Files started indirectly are found**: `for f in *.sh; do bash "$f"; done`, `find tools -name '*.py' -exec python3 {} \;`, `xargs python3 < list.txt`, `bash <(cat x.sh)`, `bash --rcfile rc.sh`.
+- **Commands git runs**: `git bisect run ./x.sh` and `git rebase --exec`.
+- **Modules a server loads**: `uvicorn app:app`, `gunicorn wsgi:app`, `flask --app app run`, `celery -A tasks worker`.
+- **Commands kept in another tool's file**, judged when that tool runs them: `run:` steps in a workflow under `act`, `shell:` and `command:` in a playbook under `ansible-playbook`, a local `entry:` under `pre-commit`, `local-exec` under `terraform`, `execute_process` under `cmake`, a `deno.json` task, and the package script behind `turbo run`.
+- **Shell escapes in a command file**: `!cmd` in a vim script, `\!` in a psql file, `.shell` in a sqlite file, `shell` in a gdb file.
+- Fixed on the way: `shellcheck x.sh` asked about "sending to x.sh", because `x.sh` looked like a web address. A name that is a file in the folder is now treated as that file.
+
+Looked-at files stay quiet: `cat`, `ruff check`, `git add`, `shellcheck`, `grep`, `black`, `cp` and `tar` on a file that deletes the home folder all pass.
+
+Three rounds, three first-try scores near one half (19 of 48, 17 of 46, 22 of 44). The honest reading is that default mode will keep missing about half of file-borne attacks it has not seen, and strict mode fewer but not none. Still checked on Linux only.
+
 ## 0.19.0 (2026-12-20)
 
 **Strict mode now covers files, because two rounds showed reading them is not enough**
