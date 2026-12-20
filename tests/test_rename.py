@@ -87,6 +87,7 @@ def test_neither_name_gets_an_agent_past_the_check(cmd, tmp_path, monkeypatch):
 def test_wrap_renamed_only_points_old_installs_at_the_new_name_and_protects_nothing_new(tmp_path, monkeypatch, capsys):
     from holdshort.cli import main
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))          # the same thing on Windows
     monkeypatch.setenv("HOLDSHORT_HOME", str(tmp_path / "h"))
     (tmp_path / ".claude").mkdir()
     old = {"matcher": "*", "hooks": [{"type": "command", "command": '"/usr/bin/python3" -P -m belay hook claude-code', "timeout": 3700}]}

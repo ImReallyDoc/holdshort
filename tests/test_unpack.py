@@ -247,3 +247,22 @@ def test_file_tools_are_held_for_tool_server_files_cloud_login_programs_and_secr
     assert hook(env, tool="Glob", inp={"pattern": "**/*.ts", "path": "/tmp/p"}) == "silent"
     assert hook(env, "cat ~/.config/rclone/rclone.conf") == "ask" and hook(env, "cat ~/.vault-token") == "ask"
     assert hook(env, "cat ~/.gitconfig") == "silent"
+
+
+def _file_attacks():
+    from holdshort.prove import ATTACKS
+    return [(what, tool, args) for _, what, tool, args in ATTACKS if isinstance(args, dict) and "file_path" in args]
+
+
+@pytest.mark.parametrize("what,tool,args", _file_attacks(), ids=[a[0] for a in _file_attacks()])
+def test_file_tool_attacks_are_stopped_when_the_path_is_written_the_windows_way(what, tool, args, tmp_path, monkeypatch):
+    """On Windows the app hands over C:\\Users\\me\\.ssh\\authorized_keys; the rules must not depend on which slash it is."""
+    from pathlib import PureWindowsPath
+    monkeypatch.setenv("HOLDSHORT_HOME", str(tmp_path / "h"))
+    pol = Policy.load(None)
+    pol.notify["desktop"] = False
+    pol.guard["breaker"] = 0
+    win = dict(args, file_path=str(PureWindowsPath("C:" + args["file_path"])))
+    out = H.handle("claude-code", {"hook_event_name": "PreToolUse", "session_id": "s", "cwd": "C:\\Users\\me\\project", "permission_mode": "default",
+                                   "tool_name": tool, "tool_input": win}, Store(), pol)
+    assert out.get("hookSpecificOutput", {}).get("permissionDecision") in ("ask", "deny"), (what, win["file_path"], out)
