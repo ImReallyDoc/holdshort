@@ -130,6 +130,15 @@ class Proxy:
         return self.store.guard_state(self.agent)["frozen"] or ""
 
     # ---- audit ----------------------------------------------------------
+    def _strict(self, g: dict) -> bool:
+        mode = g.get("unknown_programs", "owner")
+        if mode in ("ask", "allow"):
+            return mode == "ask"
+        try:
+            return self.store.strict()
+        except Exception:
+            return False
+
     def audit(self, kind: str, tool=None, decision=None, risk=None, detail: dict | None = None) -> None:
         detail = dict(detail or {})
         mode = self.policy.log.get("args", "redacted")
@@ -383,6 +392,11 @@ class Proxy:
                 reasons.append("first time installing " + ", ".join(others[:3])
                                + " (a package nobody here has installed through Holdshort before)")
         new = new | fresh
+        if info.get("programs") and self._strict(g):          # strict mode: a program with no rule is held the first time
+            strange = sorted(p[5:] for p in info.get("programs") or [] if not self.store.known_destination(p))
+            if strange:
+                reasons.append("first time running " + ", ".join(strange[:3]) + " (strict mode: Holdshort has no rule for "
+                               + ("it" if len(strange) == 1 else "them") + ")")
         st = self.store.guard_state(self.scope)
         left = st["tainted_until"] - time.time()
         # Edits are covered by undo, so they flow; sending, deleting and high-risk actions wait.

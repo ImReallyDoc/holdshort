@@ -372,6 +372,12 @@ class Store:
             self._set("autopilot", bool(on))
         return bool(self._get("autopilot"))
 
+    def strict(self, on: bool | None = None) -> bool:
+        """The owner's switch for strict mode: hold a program Holdshort has no rule for, the first time it runs."""
+        if on is not None:
+            self._set("strict", bool(on))
+        return bool(self._get("strict"))
+
     # ---- remembered decisions (compatibility layer over grants) ---------
     def remember(self, server: str, tool: str, action: str) -> None:
         self.grant(server, tool, action)

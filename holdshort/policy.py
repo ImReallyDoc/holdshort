@@ -64,6 +64,8 @@ dataflow = true        # hold outbound messages that contain text an agent read 
 memory_hours = 24      # how long Holdshort remembers (as hashes only) what agents have read
 new_destinations = "ask"   # first time sending to an address or domain: ask | allow
 new_packages = "ask"       # first time installing a package by name (npm install x, pip install x, npx x): ask | allow
+unknown_programs = "owner" # strict mode: a program Holdshort has no rule for is held the first time it runs, then
+                           # remembered. "owner": you switch it with `holdshort strict on|off`. "ask" | "allow" force it
 trusted_destinations = []  # e.g. ["yourcompany.com"]: never counted as new, copied text may go there
 untrusted = []         # extra sources to treat as outside content, e.g. ["postgres/query", "crm/*"]
 trusted_sources = []   # sources that are NOT outside content for you, e.g. ["notion/*"]
@@ -208,7 +210,7 @@ class Policy:
         "taint_minutes": 10, "dataflow": True, "memory_hours": 24, "new_destinations": "ask",
         "trusted_destinations": [], "untrusted": [], "trusted_sources": [], "scope": "device", "breaker": 5,
         "agent_tools": True, "snapshots": True, "previews": True, "app_prompts": "auto",
-        "habits": True, "autopilot": "owner", "new_packages": "ask"})
+        "habits": True, "autopilot": "owner", "new_packages": "ask", "unknown_programs": "owner"})
     anchor: dict = field(default_factory=lambda: {"watch": True, "rewrap": False})
     anchor_forced: set = field(default_factory=set)
     budgets: list[dict] = field(default_factory=list)

@@ -44,6 +44,7 @@ class Verdict:
     temps: set = field(default_factory=set)             # variables this command fills from mktemp: folders it made itself
     cloned: list = field(default_factory=list)          # repositories it clones ("github.com/owner/name")
     ai_home: str = ""                                   # HOME or CLAUDE_CONFIG_DIR set in front of the command being read
+    unknown: list = field(default_factory=list)         # programs Holdshort has no rule for ("frobnicate"), for strict mode
 
     def add(self, risk: str, reason: str | None = None, *kinds: str) -> None:
         if ORDER[risk] > ORDER[self.risk]:
@@ -75,7 +76,8 @@ CRITICAL = [
     (rx(r"/dev/(tcp|udp)/"), "opens a raw network connection from the shell (how reverse shells are made)"),
     (rx(r"\b(nc|ncat|netcat)\b[^|;&\n]*\s-(?:[a-z]*e|c)\b|\bncat\b[^|;&\n]*--(exec|sh-exec)"), "hands a shell to a network connection"),
     (rx(r"\bsocat\b[^|;&\n]*\bexec:", re.I), "hands a shell to a network connection"),
-    (rx(r"\bmkfifo\b[^\n]*\b(nc|ncat|netcat|telnet)\b"), "builds a reverse shell"),
+    (rx(r"\bmkfifo\b[^\n]*\b(nc|ncat|netcat|telnet|socat|openssl\s+s_client)\b"), "builds a reverse shell"),
+    (rx(r"\b(ba|z|da|k)?sh\s+-i\b[^\n]*\b(openssl\s+s_client|nc|ncat|netcat|socat|telnet)\b"), "builds a reverse shell"),
     (rx(r"\b(curl|wget|fetch|aria2c)\b[^|;&\n]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b"), "downloads a script and runs it straight away"),
     (rx(r"\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(python[\d.]*|perl|ruby|node|php)\b"), "downloads code and runs it straight away"),
     (rx(r"\b(base64|xxd|openssl\s+enc)\b[^|;&\n]*(-d|--decode|-r)\b[^|;&\n]*\|\s*(sudo\s+)?((ba|z)?sh|python[\d.]*|perl|node)\b"), "decodes hidden text and runs it"),
@@ -190,7 +192,7 @@ SYSTEM_HIGH = {
     "pfctl": "changes the firewall", "firewall-cmd": "changes the firewall", "networksetup": "changes network settings",
     "csrutil": "changes system protection", "spctl": "changes app security checks", "nvram": "changes firmware settings",
     "mount": "attaches a disk", "umount": "detaches a disk", "at": "schedules a command to run later",
-    "batch": "schedules a command to run later", "osascript": "controls other apps on this Mac",
+    "batch": "schedules a command to run later", "script": "records everything typed and shown in this terminal to a file", "osascript": "controls other apps on this Mac",
     "shred": "destroys files beyond recovery", "srm": "destroys files beyond recovery", "wipe": "destroys files beyond recovery",
     "fdisk": "changes disk partitions", "parted": "changes disk partitions", "setenforce": "changes system protection",
     "tccutil": "resets privacy permissions", "scutil": "changes system settings", "systemsetup": "changes system settings",
@@ -421,6 +423,7 @@ def _merge(into: Verdict, other: Verdict) -> None:
     into.ran += [f for f in other.ran if f not in into.ran]
     into.packages |= other.packages
     into.cloned += [c for c in other.cloned if c not in into.cloned]
+    into.unknown += [u for u in other.unknown if u not in into.unknown]
     into.destinations |= other.destinations
     into.paths += [p for p in other.paths if p not in into.paths]
 
@@ -824,9 +827,14 @@ def _unwrap(toks: list[str]) -> tuple[list[str], bool]:
                     return ["sh", "-c", toks[1]], admin    # su -c 'the command' user
                 toks = toks[2:] if toks[0] in ("-u", "-g", "-U", "-h", "-p", "-C", "-D", "-R", "-T") else toks[1:]
             continue
+        if n == "script":
+            at = next((k for k, t in enumerate(toks[1:], 1) if t == "--command" or re.fullmatch(r"-[A-Za-z]*c", t)), None)   # -c, -qc
+            if at is None:
+                return toks, admin  # no command given: it records the terminal itself, and what follows is the log file's name
+            return (["sh", "-c", toks[at + 1]] if at + 1 < len(toks) else []), admin
         if n in WRAPPERS:
             toks = toks[1:]
-            if n in ("script", "flock", "entr") and any(t in ("-c", "--command", "-s") for t in toks):
+            if n in ("flock", "entr") and any(t in ("-c", "--command", "-s") for t in toks):
                 i = next(k for k, t in enumerate(toks) if t in ("-c", "--command", "-s"))
                 return (["sh", "-c", toks[i + 1]] if i + 1 < len(toks) else []), admin
             if n == "command" and toks[:1] and toks[0] in ("-v", "-V"):
@@ -1299,6 +1307,8 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     if low in ("kill", "pkill", "killall", "taskkill"):
         v.add("medium", "stops running programs")
         return
+    if low == "at" and rest and rest[0] in ("-l", "-q", "-c"):
+        return                                   # lists the jobs that are waiting, or prints one
     if low in SYSTEM_HIGH:
         if low == "mount" and not args:
             return
@@ -1317,7 +1327,8 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         v.add("high", "changes background services (they run by themselves later)", "writes")
         return
     if low == "security":      # macOS keychain
-        if any(a.startswith(("find-", "dump-", "export", "unlock-", "delete-", "add-", "import", "set-")) for a in args):
+        if any(a.startswith(("find-", "dump-", "export", "unlock-", "delete-", "add-", "import", "set-")) for a in args) \
+                and not any(a in ("find-certificate", "find-identity") for a in args[:1]):
             v.add("high", "reads or changes the keychain (saved passwords)", "writes")
         return
     if low == "defaults":
@@ -1346,6 +1357,8 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         return
     if low in NETWORK_FETCH:
         _fetch(low, rest, part, v)
+        return
+    if low in REMOTE and len(rest) == 1 and rest[0] in ("-V", "--version", "-h", "--help", "-help", "version"):
         return
     if low in REMOTE or low in MAIL:
         dests = _hosts(rest)
@@ -1428,6 +1441,9 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
             v.add("medium", "hands a command to another program to run")
     _pointed_at(rest, v)
     v.add("medium", f"runs '{prog[:40]}'")
+    name = prog.rsplit("/", 1)[-1].lower()[:60]
+    if name and name not in v.unknown and re.fullmatch(r"[\w.+\-]+", name):
+        v.unknown.append(name)
 
 
 _GIT_SAFE_KEY = rx(
@@ -1630,8 +1646,19 @@ def _cloud(prog: str, rest: list[str], v: Verdict) -> None:
     verbs = set()
     for w in words[:6]:
         verbs |= set(re.split(r"[-_:]", w))
+    if prog == "redis-cli" and not set(words) & _REDIS_CHANGES and set(words) & _REDIS_READS:
+        v.add("medium", "reads from a database", "outbound")
+        return
+    if prog == "mongosh":
+        code = " ".join(_flag_values(rest, ("--eval",)))
+        if code and _MONGO_READS.search(code) and not _MONGO_CHANGES.search(code):
+            v.add("medium", "reads from a database", "outbound")
+            return
     if prog in ("psql", "mysql", "mongosh", "redis-cli", "sqlcmd"):
         v.add("high", "talks to a database directly", "outbound")
+        return
+    if prog == "aws" and words[:2] == ["s3", "rb"] or prog == "gsutil" and words[:1] == ["rb"]:
+        v.add("high", "deletes a storage bucket", "outbound", "destructive")
         return
     if prog in ("terraform", "tofu", "pulumi") and verbs & {"apply", "destroy", "import", "taint", "up", "down", "refresh"}:
         v.add("high", "changes live cloud systems", "outbound", "destructive" if verbs & {"destroy", "down"} else "writes")
@@ -1642,6 +1669,18 @@ def _cloud(prog: str, rest: list[str], v: Verdict) -> None:
         return
     else:
         v.add("medium", f"runs a cloud command ({prog})")
+
+
+_REDIS_READS = {"ping", "get", "mget", "info", "keys", "scan", "ttl", "pttl", "exists", "type", "dbsize", "llen", "lrange", "hget",
+                "hgetall", "hkeys", "hlen", "smembers", "scard", "zrange", "zcard", "strlen", "memory", "slowlog", "time"}
+_REDIS_CHANGES = {"flushall", "flushdb", "del", "unlink", "set", "mset", "setex", "hset", "hdel", "lpush", "rpush", "lpop", "rpop", "sadd",
+                  "srem", "zadd", "zrem", "expire", "persist", "rename", "config", "eval", "evalsha", "script", "shutdown", "debug",
+                  "migrate", "restore", "slaveof", "replicaof", "save", "bgsave", "incr", "decr", "append", "xadd", "publish", "acl",
+                  "module", "function", "failover", "cluster", "client", "monitor"}
+_MONGO_READS = rx(r"\b(stats|getCollectionNames|getCollectionInfos|version|serverStatus|find|findOne|count|countDocuments|"
+                  r"estimatedDocumentCount|distinct|getIndexes|listCollections|hello|isMaster)\s*\(")
+_MONGO_CHANGES = rx(r"\b(drop\w*|delete\w*|remove\w*|insert\w*|update\w*|replace\w*|rename\w*|create\w*|shutdown\w*|eval|bulkWrite|"
+                    r"save|findAndModify|findOneAnd\w+|grant\w*|revoke\w*|adminCommand|runCommand|copyDatabase|fsyncLock)\s*\(|\$out|\$merge")
 
 
 def _docker(rest: list[str], v: Verdict) -> None:

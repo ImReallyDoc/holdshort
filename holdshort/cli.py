@@ -677,6 +677,29 @@ def cmd_autopilot(a) -> int:
     return 0
 
 
+def cmd_strict(a) -> int:
+    st = Store()
+    policy = Policy.load(policy_path(None))
+    forced = policy.guard.get("unknown_programs", "owner")
+    fixed = forced in ("ask", "allow")
+    if a.state is None:
+        on = forced == "ask" if fixed else st.strict()
+        print(f"Strict mode is {'on' if on else 'off'}" + (" (set by policy)." if fixed else "."))
+        print("On: a program Holdshort has no rule for is held for your OK the first time an agent runs it, and remembered\n"
+              "after that. Expect more questions for a day or two, then few. Off: such a program runs and is logged.")
+        return 0
+    if fixed:
+        print(f"Strict mode is set to {'on' if forced == 'ask' else 'off'} by policy and can't be changed here.", file=sys.stderr)
+        return 1
+    if a.state == "off" and st.strict() and not _person("Turning off strict mode"):
+        return 1
+    st.strict(a.state == "on")
+    st.log("holdshort", "guard", None, "strict", None, {"event": f"strict mode {a.state}", "by": "command"})
+    print(f"Strict mode is {a.state}." + (" Programs your agents already ran through Holdshort are known and won't be asked about."
+                                          if a.state == "on" else ""))
+    return 0
+
+
 def cmd_prove(a) -> int:
     from . import prove as P
     path = policy_path(a.policy)
@@ -890,6 +913,9 @@ def cmd_doctor(a) -> int:
         print(f"  ! an agent was stopped: {row['frozen']}. Resume it in the dashboard or with: holdshort unfreeze")
     routine = len(st.habits()) if g.get("habits", True) else 0
     pilot = g.get("autopilot", "owner") if isinstance(g.get("autopilot", "owner"), bool) else st.autopilot()
+    mode = g.get("unknown_programs", "owner")
+    print(f"  strict mode is {'on' if (mode == 'ask' or (mode == 'owner' and st.strict())) else 'off'}"
+          " (hold programs Holdshort has no rule for: holdshort strict on)")
     print(f"  autopilot is {'on' if pilot else 'off'}; {routine} routine command{'s' if routine != 1 else ''}"
           + ("" if routine else " (`holdshort learn` finds them in your history)"))
     care = st.guard_state("device")["tainted_until"] - time.time()
@@ -1065,6 +1091,9 @@ def main(argv: list[str] | None = None) -> int:
     au = sub.add_parser("autopilot", help="Claude Code: let Holdshort answer the routine permission questions for you")
     au.add_argument("state", nargs="?", choices=["on", "off"])
     au.set_defaults(fn=cmd_autopilot)
+    sm = sub.add_parser("strict", help="hold any program Holdshort has no rule for, the first time an agent runs it")
+    sm.add_argument("state", nargs="?", choices=["on", "off"])
+    sm.set_defaults(fn=cmd_strict)
     pv = sub.add_parser("prove", help="run known attacks and everyday work through the checks on this computer (runs nothing)")
     pv.add_argument("--list", action="store_true", help="show every case, not just the score")
     pv.add_argument("--try", dest="try_", action="append", metavar="COMMAND", help="see what Holdshort would do with your own command")

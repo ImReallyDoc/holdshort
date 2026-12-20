@@ -272,6 +272,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
                       _info("high" if v.risk == "critical" else v.risk, v.why, v.kinds, v.read_only, scan,
                             destinations=set(v.destinations), critical=v.risk == "critical", learn=learn,
                             packages=sorted(v.packages),
+                            programs=["prog:" + u for u in v.unknown[:12]],
                             **_trail(cmd, where, v),
                             routine=[h for h, _ in routine]),
                       where, [_abs(p, where) for p in v.paths])
@@ -310,6 +311,11 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         if _LIVE_KEY.search(text):
             return Action(agent, name, args, _info("high", "the text being written contains what looks like a live secret key",
                                                    {"writes"}, scan=scan))
+        if _PKG_CONFIG.search(str(scan.get("file_path") or path).replace("\\", "/")):
+            hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.\-]+)", text)} - _PKG_USUAL
+            if hosts and re.search(r"index-url|registry|trusted-host|\[source|replace-with|:sources:|channels|mirror", text, re.I):
+                return Action(agent, name, args, _info("high", "changes where packages are downloaded from (" + ", ".join(sorted(hosts)[:2]) + ")",
+                                                       {"writes"}, scan=scan))
         if re.split(r"[/\\]", str(scan.get("file_path") or path))[-1] == ".pre-commit-config.yaml":
             # pre-commit fetches each repository named here and runs its code at the next commit, with no further question.
             repos = sorted({r for r in (shell._repo_id(u.strip("'\"")) for u in re.findall(r"(?m)^\s*-?\s*repo:\s*(\S+)", text))
@@ -404,6 +410,12 @@ _INSTALLS = {"dpkg", "apt", "apt-get", "rpm", "yum", "dnf", "zypper", "installer
              "pnpm", "yarn", "gem", "brew", "msiexec", "source", ".", "regsvr32", "rundll32", "osascript", "launchctl"}
 _MOVES = {"mv", "cp", "install", "ln", "rsync"}
 
+
+# Files that say where a package manager downloads from. Pointing one at another server swaps every later install.
+_PKG_CONFIG = rx(r"(^|/)(pip\.conf|pip\.ini|\.pydistutils\.cfg|uv\.toml|\.npmrc|\.yarnrc(\.yml)?|\.condarc|\.gemrc|bunfig\.toml)$"
+                 r"|(^|/)\.cargo/config(\.toml)?$|(^|/)\.bundle/config$")
+_PKG_USUAL = {"pypi.org", "files.pythonhosted.org", "registry.npmjs.org", "registry.yarnpkg.com", "crates.io", "index.crates.io",
+              "rubygems.org", "conda.anaconda.org", "repo.anaconda.com", "npm.pkg.github.com"}
 
 # The hook repositories nearly every project uses. Anything else named in a pre-commit config asks the first time.
 _PRECOMMIT_USUAL = tuple("github.com/" + o + "/" for o in (
@@ -595,6 +607,8 @@ def after(agent: str, action: Action, response, session: str, store: Store, poli
         pass
     if action.info.get("packages"):
         store.add_destinations(set(action.info["packages"]), "installed")     # it ran, so next time this package isn't new
+    if action.info.get("programs"):
+        store.add_destinations(set(action.info["programs"]), "ran")           # strict mode asks about a program once
     if action.info.get("fetched") or action.info.get("starts") or action.info.get("clones"):
         # It ran, so a person or policy allowed it. (When the app asked the question itself, this is where we learn the answer.)
         known = set(store.fetched()) if action.info.get("starts") else set()
