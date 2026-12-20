@@ -202,6 +202,7 @@ Large companies are buying enterprise products for this. Individuals and small t
 | `holdshort unwrap [config]` | Undo `wrap` |
 | `holdshort dashboard` | Everything in one page: what needs you, activity, routine commands and autopilot, the attack test, undo, setup |
 | `holdshort doctor` | Check setup and say what to fix (exit code 1 if something needs attention) |
+| `holdshort doctor --repair` | If the records file is damaged: set it aside (it is kept) and start a new one. Needs a person at the keyboard |
 | `holdshort check <tool> --args '{...}'` | See what Holdshort would do with a call, without running it |
 | `holdshort init` | Write an editable policy file to `~/.holdshort/policy.toml` |
 | `holdshort log` | Recent activity in the terminal |
