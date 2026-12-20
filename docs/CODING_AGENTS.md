@@ -141,4 +141,4 @@ Otherwise it stays silent and the app asks as usual. Turning it on needs a perso
 - **Undo covers files.** Edits, overwrites and single-file deletes are kept. A deleted folder is not.
 - **A project you trust in the app can change the app.** Claude Code and Cursor read settings from the project folder once you trust it, and those can switch hooks off. Holdshort cannot overrule the app. Organization-managed settings can.
 - **Cursor's hook does not reliably enforce "ask"**, which is why Holdshort holds those actions itself.
-- **About 85 ms per action** on a small two-core test machine, nearly all of it Python starting up.
+- **About 55 to 60 ms per action** on a small two-core test machine: roughly 10 ms for Python to start, 20 ms to load Holdshort, and 20 ms for the check and its log entry. Each action starts a new process, so this is paid every time.
