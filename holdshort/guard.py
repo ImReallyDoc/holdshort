@@ -22,14 +22,11 @@ decides what to do with the answers.
 from __future__ import annotations
 
 import base64
-import difflib
 import fnmatch
 import hashlib
 import json
 import os
 import re
-import secrets
-import shutil
 import time
 import urllib.parse
 import zlib
@@ -38,6 +35,10 @@ from pathlib import Path
 
 from .risk import _words
 from .scanner import iter_text
+from ._lite import later, rx
+difflib = later("difflib")       # loaded on first use
+shutil = later("shutil")       # loaded on first use
+secrets = later("secrets")       # loaded on first use
 
 # ---- what kind of tool is this? ---------------------------------------------------
 # Tool names are split into words; the first real verb decides. Words that are both a noun
@@ -76,8 +77,8 @@ OUTSIDE_SERVERS = {"fetch", "web", "browser", "puppeteer", "playwright", "chrome
                    "intercom", "freshdesk", "hubspot", "reddit", "twitter", "rss", "youtube", "hackernews", "wikipedia"}
 PATH_KEYS = ("path", "file", "filepath", "file_path", "filename", "target", "source", "destination", "dest")
 CONTENT_KEYS = ("content", "contents", "text", "new_content", "data", "body", "new_text")
-EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
-URL = re.compile(r"https?://([A-Za-z0-9.\-]+)")
+EMAIL = rx(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9.\-]+\.[A-Za-z]{2,})")
+URL = rx(r"https?://([A-Za-z0-9.\-]+)")
 AGENT_TOOLS = ("holdshort_set_task", "holdshort_report_suspicious", "holdshort_ask_human")
 K, W = 16, 8         # fingerprint: 16 letters/digits per shingle, one kept per window of 8
 MIN_SPAN = 40        # copied text must cover at least this many letters/digits (about 8 words)
@@ -171,8 +172,8 @@ def fingerprints(text: str, limit: int = 80_000) -> list[tuple[int, int]]:
     return out
 
 
-_B64 = re.compile(r"[A-Za-z0-9+/_\-]{48,}={0,2}")
-_HEX = re.compile(r"(?:[0-9a-fA-F]{2}){32,}")
+_B64 = rx(r"[A-Za-z0-9+/_\-]{48,}={0,2}")
+_HEX = rx(r"(?:[0-9a-fA-F]{2}){32,}")
 
 
 def views(text: str) -> list[str]:

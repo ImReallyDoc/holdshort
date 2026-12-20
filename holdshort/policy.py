@@ -17,8 +17,8 @@ import json
 import os
 import re
 import sys
-import tomllib
-from dataclasses import dataclass, field
+from ._lite import dataclass, field, later
+tomllib = later("tomllib")       # loaded on first use
 from pathlib import Path
 
 from .risk import rate_call, rate_tool, only_reads

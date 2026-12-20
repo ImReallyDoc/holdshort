@@ -17,7 +17,7 @@ import sqlite3
 import tempfile
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from ._lite import dataclass, field
 from datetime import datetime
 from pathlib import Path
 

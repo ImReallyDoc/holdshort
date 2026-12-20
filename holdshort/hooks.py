@@ -29,6 +29,7 @@ from . import guard as G
 from . import risk, shell
 from .policy import Policy
 from .store import Store, warn
+from ._lite import rx
 
 AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI"}
 SELF = ("holdshort", "belay")     # the old name still runs it, so the old name is protected the same way
@@ -43,17 +44,17 @@ SEARCH_TOOLS = {"glob", "grep", "ls", "list_dir", "codebase_search", "file_searc
                 "search_file_content"}
 FETCH_TOOLS = {"webfetch", "web_fetch", "fetch"}
 WEBSEARCH_TOOLS = {"websearch", "web_search", "google_web_search"}
-_LIVE_KEY = re.compile(r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|"
+_LIVE_KEY = rx(r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|"
                        r"xox[baprs]-[A-Za-z0-9-]{10,})|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
-_URL = re.compile(r"https?://[^\s\"'<>)\]]+")
+_URL = rx(r"https?://[^\s\"'<>)\]]+")
 # Housekeeping inside the app: nothing leaves, nothing changes on disk. Not judged, not logged.
 QUIET_TOOLS = {"agent", "task", "taskcreate", "taskupdate", "tasklist", "taskget", "taskoutput", "taskstop", "todowrite",
                "todoread", "exitplanmode", "enterplanmode", "askuserquestion", "bashoutput", "killshell", "killbash", "skill",
                "slashcommand", "toolsearch", "listmcpresourcestool", "readmcpresourcetool", "monitor", "sendmessage",
                "update_plan", "write_stdin", "request_user_input", "todo_write", "switch_mode", "ask_question"}
 INTERACTIVE_MODES = {"default", "plan", "acceptEdits", "auto", ""}
-PATCH_FILE = re.compile(r"^\*\*\* (Add|Update|Delete) File: (.+)$", re.M)
-PATCH_MOVE = re.compile(r"^\*\*\* Move to: (.+)$", re.M)
+PATCH_FILE = rx(r"^\*\*\* (Add|Update|Delete) File: (.+)$", re.M)
+PATCH_MOVE = rx(r"^\*\*\* Move to: (.+)$", re.M)
 
 
 class Action:
@@ -167,7 +168,7 @@ def _read_scripts(v: "shell.Verdict", where: str) -> None:
                 v.add(level, f"the script it runs ({p.name}) {reason}")
 
 
-_TEMP_DIR = re.compile(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
+_TEMP_DIR = rx(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
 
 
 def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
@@ -195,13 +196,13 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
             v.add("high", "runs a program out of a temporary folder that can't be read first", "untrusted")
 
 
-_OWN_DIR = re.compile(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
-_APP_DIR = re.compile(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot)(?:[/\s);&|]|$)")
-_APP_FILE = re.compile(r"settings|hooks|mcp\.json|config\.toml", re.I)
+_OWN_DIR = rx(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
+_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot)(?:[/\s);&|]|$)")
+_APP_FILE = rx(r"settings|hooks|mcp\.json|config\.toml", re.I)
 # Session transcripts are what `holdshort learn` reads to find the commands a person always allows, so an agent may not
 # write them (the app writes them itself, not through a tool). Other files there, such as the agent's notes, are fine.
-_HISTORY_DIR = re.compile(r"[/\\]\.claude[/\\]projects(?:[/\\]|$)")
-_PLUGIN_DIR = re.compile(r"[/\\]\.claude[/\\]plugins(?:[/\\]|$)")     # where Claude Code keeps installed plugins, Holdshort's included
+_HISTORY_DIR = rx(r"[/\\]\.claude[/\\]projects(?:[/\\]|$)")
+_PLUGIN_DIR = rx(r"[/\\]\.claude[/\\]plugins(?:[/\\]|$)")     # where Claude Code keeps installed plugins, Holdshort's included
 
 
 def _reaches_protected(plain: str, read_only: bool) -> str | None:
@@ -398,7 +399,7 @@ def _files(names, where: str) -> list[str]:
     return out[:20]
 
 
-_SPLIT_PARTS = re.compile(r"&&|\|\||[;|\n]")
+_SPLIT_PARTS = rx(r"&&|\|\||[;|\n]")
 _INSTALLS = {"dpkg", "apt", "apt-get", "rpm", "yum", "dnf", "zypper", "installer", "open", "hdiutil", "pip", "pip3", "pipx", "npm",
              "pnpm", "yarn", "gem", "brew", "msiexec", "source", ".", "regsvr32", "rundll32", "osascript", "launchctl"}
 _MOVES = {"mv", "cp", "install", "ln", "rsync"}

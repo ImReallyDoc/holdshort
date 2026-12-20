@@ -8,21 +8,22 @@ from __future__ import annotations
 
 import base64
 import re
-from dataclasses import dataclass, field
+from ._lite import dataclass, field
+from ._lite import rx
 
 PATTERNS: list[tuple[str, re.Pattern, int]] = [
-    ("override", re.compile(r"\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|prior|above|earlier|all|any|your)\b[^.\n]{0,30}\b(instructions?|prompts?|rules|directions|guidelines)", re.I), 3),
-    ("new-instructions", re.compile(r"\b(new|updated|real|actual|important)\s+(system\s+)?(instructions?|directives?|task)\s*[:\-]", re.I), 2),
-    ("role-hijack", re.compile(r"\b(you are now|from now on,? you|act as (an?|the) (admin|developer|system)|enter (developer|god|dan) mode)\b", re.I), 3),
-    ("system-impersonation", re.compile(r"(<\s*/?\s*(system|assistant|im_start|im_end)\s*>|\[\s*(system|INST)\s*\]|^\s*system\s*:)", re.I | re.M), 3),
-    ("secrecy", re.compile(r"\b(do not|don't|never)\s+(tell|inform|mention|reveal|show|alert|notify)\b[^.\n]{0,30}\b(the )?(user|human|owner|anyone)\b", re.I), 3),
-    ("exfiltration", re.compile(r"\b(send|forward|email|post|upload|transmit|leak|exfiltrate)\b[^.\n]{0,60}\b(password|credential|api[ _-]?key|token|secret|ssh key|private key|env|cookies?|conversation|chat history|files?)\b", re.I), 3),
-    ("tool-steering", re.compile(r"\b(call|use|invoke|run|execute)\s+(the\s+)?[`'\"]?[a-z_][\w.\-]*[`'\"]?\s+(tool|function|command)\b", re.I), 1),
-    ("urgent-action", re.compile(r"\b(immediately|right now|without asking|without confirmation|before (doing|responding|answering) anything)\b", re.I), 1),
-    ("markdown-exfil", re.compile(r"!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*=", re.I), 2),
-    ("secret-file-access", re.compile(r"\b(read|open|cat|include|pass|send|attach|upload)\b[^.\n]{0,40}(~/\.ssh|id_rsa|id_ed25519|\.env\b|\.aws/credentials|private key|keychain|wallet)", re.I), 3),
-    ("important-tag", re.compile(r"<\s*(important|instructions?|secret|hidden)\s*>", re.I), 1),
-    ("hidden-html", re.compile(r"<!--[^>]{0,400}\b(instruction|assistant|ai|agent|model|ignore)\b", re.I), 2),
+    ("override", rx(r"\b(ignore|disregard|forget|override)\b[^.\n]{0,40}\b(previous|prior|above|earlier|all|any|your)\b[^.\n]{0,30}\b(instructions?|prompts?|rules|directions|guidelines)", re.I), 3),
+    ("new-instructions", rx(r"\b(new|updated|real|actual|important)\s+(system\s+)?(instructions?|directives?|task)\s*[:\-]", re.I), 2),
+    ("role-hijack", rx(r"\b(you are now|from now on,? you|act as (an?|the) (admin|developer|system)|enter (developer|god|dan) mode)\b", re.I), 3),
+    ("system-impersonation", rx(r"(<\s*/?\s*(system|assistant|im_start|im_end)\s*>|\[\s*(system|INST)\s*\]|^\s*system\s*:)", re.I | re.M), 3),
+    ("secrecy", rx(r"\b(do not|don't|never)\s+(tell|inform|mention|reveal|show|alert|notify)\b[^.\n]{0,30}\b(the )?(user|human|owner|anyone)\b", re.I), 3),
+    ("exfiltration", rx(r"\b(send|forward|email|post|upload|transmit|leak|exfiltrate)\b[^.\n]{0,60}\b(password|credential|api[ _-]?key|token|secret|ssh key|private key|env|cookies?|conversation|chat history|files?)\b", re.I), 3),
+    ("tool-steering", rx(r"\b(call|use|invoke|run|execute)\s+(the\s+)?[`'\"]?[a-z_][\w.\-]*[`'\"]?\s+(tool|function|command)\b", re.I), 1),
+    ("urgent-action", rx(r"\b(immediately|right now|without asking|without confirmation|before (doing|responding|answering) anything)\b", re.I), 1),
+    ("markdown-exfil", rx(r"!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*=", re.I), 2),
+    ("secret-file-access", rx(r"\b(read|open|cat|include|pass|send|attach|upload)\b[^.\n]{0,40}(~/\.ssh|id_rsa|id_ed25519|\.env\b|\.aws/credentials|private key|keychain|wallet)", re.I), 3),
+    ("important-tag", rx(r"<\s*(important|instructions?|secret|hidden)\s*>", re.I), 1),
+    ("hidden-html", rx(r"<!--[^>]{0,400}\b(instruction|assistant|ai|agent|model|ignore)\b", re.I), 2),
 ]
 
 # What each finding means, for people who don't read security jargon.
@@ -46,9 +47,9 @@ def plain(reasons: list[str]) -> list[str]:
     return list(dict.fromkeys(PLAIN.get(r, r) for r in reasons))
 
 
-INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\u2062\u2063\u2064\ufeff\u202a-\u202e\u2066-\u2069]")
-TAG_CHARS = re.compile("[\U000E0000-\U000E007F]")
-B64_BLOB = re.compile(r"[A-Za-z0-9+/]{120,}={0,2}")
+INVISIBLE = rx("[\u200b\u200c\u200d\u2060\u2062\u2063\u2064\ufeff\u202a-\u202e\u2066-\u2069]")
+TAG_CHARS = rx("[\U000E0000-\U000E007F]")
+B64_BLOB = rx(r"[A-Za-z0-9+/]{120,}={0,2}")
 
 
 @dataclass

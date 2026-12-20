@@ -7,12 +7,14 @@ text as an argument instead of having it pasted into the script.
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import sys
 import threading
 
+from ._lite import later
 from .redact import redact
+
+shutil = later("shutil")             # loaded on first use: only a desktop notification needs them
+subprocess = later("subprocess")
 
 _MAC_SCRIPT = 'on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run'
 

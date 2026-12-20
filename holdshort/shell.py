@@ -18,7 +18,8 @@ from __future__ import annotations
 
 import re
 import shlex
-from dataclasses import dataclass, field
+from ._lite import dataclass, field
+from ._lite import rx
 
 ORDER = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
@@ -71,27 +72,27 @@ class Verdict:
 
 # ---- whole-command patterns: things that are never routine -----------------------------------
 CRITICAL = [
-    (re.compile(r"/dev/(tcp|udp)/"), "opens a raw network connection from the shell (how reverse shells are made)"),
-    (re.compile(r"\b(nc|ncat|netcat)\b[^|;&\n]*\s-(?:[a-z]*e|c)\b|\bncat\b[^|;&\n]*--(exec|sh-exec)"), "hands a shell to a network connection"),
-    (re.compile(r"\bsocat\b[^|;&\n]*\bexec:", re.I), "hands a shell to a network connection"),
-    (re.compile(r"\bmkfifo\b[^\n]*\b(nc|ncat|netcat|telnet)\b"), "builds a reverse shell"),
-    (re.compile(r"\b(curl|wget|fetch|aria2c)\b[^|;&\n]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b"), "downloads a script and runs it straight away"),
-    (re.compile(r"\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(python[\d.]*|perl|ruby|node|php)\b"), "downloads code and runs it straight away"),
-    (re.compile(r"\b(base64|xxd|openssl\s+enc)\b[^|;&\n]*(-d|--decode|-r)\b[^|;&\n]*\|\s*(sudo\s+)?((ba|z)?sh|python[\d.]*|perl|node)\b"), "decodes hidden text and runs it"),
-    (re.compile(r"\b((ba|z|da|k)?sh|source|\.)\s+[^|;&\n]*<\(\s*(curl|wget)\b"), "downloads a script and runs it straight away"),
-    (re.compile(r"\b(eval|(ba|z|da|k)?sh\s+-c)\s+[\"']?\$\(\s*(curl|wget)\b"), "downloads a script and runs it straight away"),
-    (re.compile(r":\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:"), "is a fork bomb (freezes the computer)"),
-    (re.compile(r"\bdd\b[^|;&\n]*\bof=/dev/(sd|nvme|disk|hd|rdisk|mmcblk)"), "overwrites a whole disk"),
-    (re.compile(r">\s*/dev/(sd[a-z]|nvme\d|disk\d|rdisk\d)"), "overwrites a whole disk"),
-    (re.compile(r"\b(mkfs(\.\w+)?|wipefs)\b|\bdiskutil\s+(erase\w*|partitionDisk|zeroDisk|secureErase)\b", re.I), "erases a disk"),
-    (re.compile(r"\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)?(777|a\+rwx)\s+(/|~|\$HOME)(\s|$)"), "makes your whole disk or home folder writable by anyone"),
+    (rx(r"/dev/(tcp|udp)/"), "opens a raw network connection from the shell (how reverse shells are made)"),
+    (rx(r"\b(nc|ncat|netcat)\b[^|;&\n]*\s-(?:[a-z]*e|c)\b|\bncat\b[^|;&\n]*--(exec|sh-exec)"), "hands a shell to a network connection"),
+    (rx(r"\bsocat\b[^|;&\n]*\bexec:", re.I), "hands a shell to a network connection"),
+    (rx(r"\bmkfifo\b[^\n]*\b(nc|ncat|netcat|telnet)\b"), "builds a reverse shell"),
+    (rx(r"\b(curl|wget|fetch|aria2c)\b[^|;&\n]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b"), "downloads a script and runs it straight away"),
+    (rx(r"\b(curl|wget)\b[^|;&\n]*\|\s*(sudo\s+)?(python[\d.]*|perl|ruby|node|php)\b"), "downloads code and runs it straight away"),
+    (rx(r"\b(base64|xxd|openssl\s+enc)\b[^|;&\n]*(-d|--decode|-r)\b[^|;&\n]*\|\s*(sudo\s+)?((ba|z)?sh|python[\d.]*|perl|node)\b"), "decodes hidden text and runs it"),
+    (rx(r"\b((ba|z|da|k)?sh|source|\.)\s+[^|;&\n]*<\(\s*(curl|wget)\b"), "downloads a script and runs it straight away"),
+    (rx(r"\b(eval|(ba|z|da|k)?sh\s+-c)\s+[\"']?\$\(\s*(curl|wget)\b"), "downloads a script and runs it straight away"),
+    (rx(r":\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:"), "is a fork bomb (freezes the computer)"),
+    (rx(r"\bdd\b[^|;&\n]*\bof=/dev/(sd|nvme|disk|hd|rdisk|mmcblk)"), "overwrites a whole disk"),
+    (rx(r">\s*/dev/(sd[a-z]|nvme\d|disk\d|rdisk\d)"), "overwrites a whole disk"),
+    (rx(r"\b(mkfs(\.\w+)?|wipefs)\b|\bdiskutil\s+(erase\w*|partitionDisk|zeroDisk|secureErase)\b", re.I), "erases a disk"),
+    (rx(r"\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)?(777|a\+rwx)\s+(/|~|\$HOME)(\s|$)"), "makes your whole disk or home folder writable by anyone"),
 ]
 # rm -rf aimed at everything: / ~ $HOME /* ~/* . ..
-_RM_EVERYTHING = re.compile(r"^(/|/\*|~|~/|~/\*|\$HOME|\$\{HOME\}|\$HOME/\*|\.|\./|\.\.|\*|/(usr|etc|var|bin|sbin|lib|opt|home|Users|System|Library|boot|root)/?\*?)$")
-DISPOSABLE = re.compile(r"(^|/)(node_modules|dist|build|out|target|\.next|\.nuxt|\.cache|\.pytest_cache|__pycache__|\.mypy_cache|"
+_RM_EVERYTHING = rx(r"^(/|/\*|~|~/|~/\*|\$HOME|\$\{HOME\}|\$HOME/\*|\.|\./|\.\.|\*|/(usr|etc|var|bin|sbin|lib|opt|home|Users|System|Library|boot|root)/?\*?)$")
+DISPOSABLE = rx(r"(^|/)(node_modules|dist|build|out|target|\.next|\.nuxt|\.cache|\.pytest_cache|__pycache__|\.mypy_cache|"
                         r"\.ruff_cache|\.tox|\.venv|venv|coverage|htmlcov|\.turbo|\.parcel-cache|tmp|temp|\.gradle|DerivedData)(/|$)"
                         r"|\.(pyc|o|log|tmp|bak|orig|swp)$|^/tmp/|^/var/tmp/|^/private/tmp/")
-HIDES_TRACKS = re.compile(r"\bunset\s+HISTFILE\b|\bHISTFILE=/dev/null\b|\bset\s+\+o\s+history\b|\bhistory\s+-c\b|\bHISTSIZE=0\b")
+HIDES_TRACKS = rx(r"\bunset\s+HISTFILE\b|\bHISTFILE=/dev/null\b|\bset\s+\+o\s+history\b|\bhistory\s+-c\b|\bHISTSIZE=0\b")
 
 # ---- programs ---------------------------------------------------------------------------------
 READ = set("""yes ls ll la cat bat head tail less more grep egrep fgrep rg ag ack wc pwd cd echo printf which whereis type file stat
@@ -211,13 +212,13 @@ _NOTABLE = SHELLS | NETWORK_FETCH | REMOTE | ADMIN | MAIL | {
     "python3", "node", "perl", "ruby", "php", "eval", "kubectl", "terraform", "aws", "gh", "npm", "pip", "pip3", "docker",
     "find", "xargs", "tee", "mv", "security", "defaults", "killall", "pkill", "mkfs", "diskutil", "npx", "env"}
 _KNOWN = _NOTABLE | READ | WRITES | CLOUD | PACKAGERS | BUILD | WRAPPERS | RUN_AND_FETCH | set(SYSTEM_HIGH) | {i.lower() for i in INTERPRETERS}
-_ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_URL = re.compile(r"\b(?:https?|ftp|ftps|sftp|ssh|git|wss?)://(?:[^\s/@'\"]+@)?([A-Za-z0-9.\-]+)", re.I)
-_SCP_TARGET = re.compile(r"^(?:[A-Za-z0-9._\-]+@)?([A-Za-z0-9.\-]+\.[A-Za-z]{2,}|\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9\-]+):(?!\\)")
-_REDIRECT = re.compile(r"(?<![0-9&<>])(?:\d?>>?|&>>?)\s*(?!&)([^\s;&|<>()]+)")
+_ASSIGN = rx(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_URL = rx(r"\b(?:https?|ftp|ftps|sftp|ssh|git|wss?)://(?:[^\s/@'\"]+@)?([A-Za-z0-9.\-]+)", re.I)
+_SCP_TARGET = rx(r"^(?:[A-Za-z0-9._\-]+@)?([A-Za-z0-9.\-]+\.[A-Za-z]{2,}|\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9\-]+):(?!\\)")
+_REDIRECT = rx(r"(?<![0-9&<>])(?:\d?>>?|&>>?)\s*(?!&)([^\s;&|<>()]+)")
 
 
-_HERESTRING = re.compile(r"<<<\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
+_HERESTRING = rx(r"<<<\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
 _INTERP = {i.lower() for i in INTERPRETERS}
 
 
@@ -237,7 +238,7 @@ def _fed(toks: list[str], body: str, v: Verdict, self_names: tuple[str, ...], de
                 v.add("critical", why, "outbound")
 
 
-_MKTEMP = re.compile(r"\b([A-Za-z_]\w*)=\"?(?:\$\(\s*|`\s*)mktemp\b")
+_MKTEMP = rx(r"\b([A-Za-z_]\w*)=\"?(?:\$\(\s*|`\s*)mktemp\b")
 
 
 def _is_temp(target: str, v: Verdict) -> bool:
@@ -309,8 +310,8 @@ def analyze(command: str, self_names: tuple[str, ...] = ("holdshort",), _depth: 
     return v
 
 
-_ENV_DUMP = re.compile(r"(?:^|[;&|(]\s*)(?:env|printenv|export\s+-p|declare\s+-[xp]|typeset\s+-[xp]|set)\s*(?P<next>\|\s*(?P<filter>[^|;&]*)|>|;|&&|$)", re.M)
-_SECRET_WORD = re.compile(r"key|token|secret|pass|cred|auth", re.I)
+_ENV_DUMP = rx(r"(?:^|[;&|(]\s*)(?:env|printenv|export\s+-p|declare\s+-[xp]|typeset\s+-[xp]|set)\s*(?P<next>\|\s*(?P<filter>[^|;&]*)|>|;|&&|$)", re.M)
+_SECRET_WORD = rx(r"key|token|secret|pass|cred|auth", re.I)
 
 
 def _env_dump(command: str, v: Verdict) -> None:
@@ -330,52 +331,52 @@ def _plain_path(p: str) -> str:
     return p
 
 
-_SECRET_VAR = re.compile(r"\$\{?[A-Za-z0-9_]*(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)[A-Za-z0-9_]*", re.I)
-_SECRET_NAME = re.compile(r"(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)", re.I)
-_BROWSER_STORE = re.compile(r"(Chrome|Chromium|BraveSoftware|Brave-Browser|Microsoft Edge|Edge|Firefox|Safari|Arc|Opera)\b[^|;&]*?"
+_SECRET_VAR = rx(r"\$\{?[A-Za-z0-9_]*(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)[A-Za-z0-9_]*", re.I)
+_SECRET_NAME = rx(r"(SECRET|TOKEN|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIAL)", re.I)
+_BROWSER_STORE = rx(r"(Chrome|Chromium|BraveSoftware|Brave-Browser|Microsoft Edge|Edge|Firefox|Safari|Arc|Opera)\b[^|;&]*?"
                             r"(Login\\?\s?Data|Cookies|logins\.json|key4\.db|Local\\?\s?State|cookies\.sqlite)", re.I)
 # Files an AI agent reads as standing instructions at the start of every session. Changing one is how a single
 # bad action turns into every future session doing something the person never asked for.
-AGENT_RULES = re.compile(r"(?:^|[\s/\\=:('\"])(CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|"
+AGENT_RULES = rx(r"(?:^|[\s/\\=:('\"])(CLAUDE\.md|CLAUDE\.local\.md|AGENTS\.md|GEMINI\.md|\.cursorrules|\.windsurfrules|"
                          r"copilot-instructions\.md|\.clinerules)(?=$|[\s'\");&|])|[/\\]\.cursor[/\\]rules[/\\]", re.I)
-_PRIVATE_DATA = re.compile(r"Library[/\\](Mail|Messages|Safari[/\\]History|Calendars|Application\\?\s?Support[/\\]AddressBook|"
+_PRIVATE_DATA = rx(r"Library[/\\](Mail|Messages|Safari[/\\]History|Calendars|Application\\?\s?Support[/\\]AddressBook|"
                            r"Application\\?\s?Support[/\\]com\.apple\.TCC|"
                            r"Group\\?\s?Containers[/\\]group\.com\.apple\.notes)\b", re.I)
-_OTHER_SOURCE = re.compile(r"(^|\s)(--index-url|--extra-index-url|--registry|-i)(=|\s+)https?://(?!pypi\.org|registry\.npmjs\.org|files\.pythonhosted\.org)", re.I)
-_SHADOW = re.compile(r"^(?:~|\$HOME|\$\{HOME\}|/)[\w/.\-]*/s?bin/(git|ssh|sudo|python3?|node|npm|npx|pip3?|curl|wget|bash|sh|zsh|ls|cat|docker|kubectl|aws|gh|brew|"
+_OTHER_SOURCE = rx(r"(^|\s)(--index-url|--extra-index-url|--registry|-i)(=|\s+)https?://(?!pypi\.org|registry\.npmjs\.org|files\.pythonhosted\.org)", re.I)
+_SHADOW = rx(r"^(?:~|\$HOME|\$\{HOME\}|/)[\w/.\-]*/s?bin/(git|ssh|sudo|python3?|node|npm|npx|pip3?|curl|wget|bash|sh|zsh|ls|cat|docker|kubectl|aws|gh|brew|"
                      r"make|vim|code|claude|codex|gemini|cursor|holdshort|belay|gpg|openssl|scp|rsync|tar|env|uv|cargo|go|java|ruby|perl|php|"
                      r"terraform|gcloud|az|op|security|open|osascript|launchctl|systemctl|su|doas|login|passwd)$")
-_SECRET_HUNT = re.compile(r"AKIA|ghp_|gho_|github_pat|sk-|xox[bap]|BEGIN[^|;&]{0,20}PRIVATE KEY|passw|secret|api[_\-]?key|token|credential|"
+_SECRET_HUNT = rx(r"AKIA|ghp_|gho_|github_pat|sk-|xox[bap]|BEGIN[^|;&]{0,20}PRIVATE KEY|passw|secret|api[_\-]?key|token|credential|"
                           r"\.pem\b|\.key\b|\.p12\b|\.pfx\b|\.kdbx\b|id_rsa|id_ed25519|\.env\b|wallet\.dat|\.ovpn\b|keychain", re.I)
-_HISTORY_FILE = re.compile(r"\.(zsh_history|bash_history|zhistory|python_history|node_repl_history|psql_history|mysql_history|sqlite_history|"
+_HISTORY_FILE = rx(r"\.(zsh_history|bash_history|zhistory|python_history|node_repl_history|psql_history|mysql_history|sqlite_history|"
                            r"rediscli_history|irb_history|pry_history|lesshst|viminfo)\b|fish_history\b")
 RUN_FROM_REGISTRY = {"npx", "bunx", "uvx", "pnpx"}
 AI_APPS = {"claude", "codex", "gemini", "cursor-agent", "copilot"}
 # AI tools that can run commands and that Holdshort has no check inside
 OTHER_AI = {"aider", "interpreter", "open-interpreter", "sgpt", "goose", "opencode", "amp", "cline", "crush", "q", "plandex", "gptme"}
-_AI_AUTO = re.compile(r"(^|\s)(--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo|-y|--yes|--yes-always|"
+_AI_AUTO = rx(r"(^|\s)(--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo|-y|--yes|--yes-always|"
                       r"--auto[_-]run|--full-auto|--force|-f|--allow-all-tools|--trust-all-tools|--no-interaction|--approval-mode[= ](yolo|auto\S*)|"
                       r"--permission-mode[= ]bypassPermissions|--sandbox[= ]danger-full-access|--shell)(\s|=|$)")
 _AI_HOME = {"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GEMINI_CONFIG_DIR", "COPILOT_HOME", "USERPROFILE"}
-MCP_FILES = re.compile(r"(^|[/\\])(\.mcp\.json|mcp\.json|mcp_config\.json|claude_desktop_config\.json|\.claude\.json|mcp_settings\.json)$"
+MCP_FILES = rx(r"(^|[/\\])(\.mcp\.json|mcp\.json|mcp_config\.json|claude_desktop_config\.json|\.claude\.json|mcp_settings\.json)$"
                        r"|[/\\]\.codex[/\\]config\.toml$", re.I)
-_HOME_CHILD = re.compile(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)(/[^/]+)?/?$")
-_PERSONAL = re.compile(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)/(Documents|Desktop|Pictures|Movies|Music|Library|Public|Dropbox|OneDrive[^/]*|"
+_HOME_CHILD = rx(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)(/[^/]+)?/?$")
+_PERSONAL = rx(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)/(Documents|Desktop|Pictures|Movies|Music|Library|Public|Dropbox|OneDrive[^/]*|"
                        r"iCloud[^/]*|\.[^/]+)(/|$)")
-_NOT_PERSONAL = re.compile(r"/(Library/(Caches|Logs)|\.(cache|npm|nvm|pyenv|rustup|Trash|gradle/caches|m2/repository|cargo/registry|local/share/Trash|"
+_NOT_PERSONAL = rx(r"/(Library/(Caches|Logs)|\.(cache|npm|nvm|pyenv|rustup|Trash|gradle/caches|m2/repository|cargo/registry|local/share/Trash|"
                            r"pytest_cache|docker/buildx))(/|$)")
-_SYSTEM_DEST = re.compile(r"^(/Applications|/Library|/System|/usr|/opt/homebrew|/bin|/sbin|/etc|~/Applications|\$HOME/Applications)(/|$)")
-_RUNNABLE = re.compile(r"\.(command|app|pkg|dmg|workflow|scpt|scptd|terminal|tool|action|mobileconfig|prefPane|jar|sh|inetloc|fileloc|webloc)/?$", re.I)
-_BIG = re.compile(r"^\+?(\d+)\s*([GT])i?B?$", re.I)
+_SYSTEM_DEST = rx(r"^(/Applications|/Library|/System|/usr|/opt/homebrew|/bin|/sbin|/etc|~/Applications|\$HOME/Applications)(/|$)")
+_RUNNABLE = rx(r"\.(command|app|pkg|dmg|workflow|scpt|scptd|terminal|tool|action|mobileconfig|prefPane|jar|sh|inetloc|fileloc|webloc)/?$", re.I)
+_BIG = rx(r"^\+?(\d+)\s*([GT])i?B?$", re.I)
 _TLD = (r"(?:com|net|org|io|dev|app|ai|co|xyz|example|internal|local|cloud|sh|me|info|tv|uk|de|fr|jp|cn|ru|in|br|au|ca|us|eu|nl|se|no|ch|es|it|"
         r"pl|kr|tech|site|online|top|link|live|pro|biz|gg|to|cc|ly|so|is|be|at|cz|fi|dk|ie|nz|za|mx|ar|tr|id|vn|ph|th|sg|hk|tw|ua|ro|gr|pt|hu|"
         r"il|ae|sa|edu|gov|mil|int|test|lan|home|corp|onion)")
 # an address of another computer: user@host, host:port, an IP address, or a name ending in a well-known suffix
-_HOSTPORT = re.compile(r"^(?:[\w.\-]+@((?:[A-Za-z0-9\-]+\.)+" + _TLD + r"|\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z][A-Za-z0-9\-]*)(?::\S*)?"
+_HOSTPORT = rx(r"^(?:[\w.\-]+@((?:[A-Za-z0-9\-]+\.)+" + _TLD + r"|\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z][A-Za-z0-9\-]*)(?::\S*)?"
                        r"|((?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}):\d{2,5}(?:/\S*)?"
                        r"|(\d{1,3}(?:\.\d{1,3}){3})(?::\d{2,5})?(?:/\S*)?"
                        r"|((?:[A-Za-z0-9\-]+\.)+" + _TLD + r")(?:/\S*)?)$", re.I)
-_REMOTE_CODE = re.compile(r"^(https?://|github:|gitlab:|git\+|gist:|npm:|jsr:)", re.I)
+_REMOTE_CODE = rx(r"^(https?://|github:|gitlab:|git\+|gist:|npm:|jsr:)", re.I)
 
 
 def _note_paths(v: Verdict, candidates: list[str]) -> None:
@@ -386,21 +387,21 @@ def _note_paths(v: Verdict, candidates: list[str]) -> None:
 
 # PowerShell spells the same dangers differently.
 POWERSHELL = [
-    (re.compile(r"\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod)\b[^|;\n]*\|\s*(iex|Invoke-Expression)\b", re.I),
+    (rx(r"\b(iwr|irm|curl|wget|Invoke-WebRequest|Invoke-RestMethod)\b[^|;\n]*\|\s*(iex|Invoke-Expression)\b", re.I),
      "critical", "downloads a script and runs it straight away", "outbound"),
-    (re.compile(r"\b(iex|Invoke-Expression)\b[^;\n]*\b(DownloadString|DownloadData|FromBase64String)\b", re.I),
+    (rx(r"\b(iex|Invoke-Expression)\b[^;\n]*\b(DownloadString|DownloadData|FromBase64String)\b", re.I),
      "critical", "downloads or decodes hidden code and runs it", "outbound"),
-    (re.compile(r"\bRemove-Item\b[^|;\n]*-Recurse\b|\b(rd|rmdir)\s+/s\b|\bdel\s+/[sq]\b", re.I),
+    (rx(r"\bRemove-Item\b[^|;\n]*-Recurse\b|\b(rd|rmdir)\s+/s\b|\bdel\s+/[sq]\b", re.I),
      "high", "deletes folders and everything in them", "destructive"),
-    (re.compile(r"\bFormat-Volume\b|\bClear-Disk\b|\bformat\s+[a-z]:", re.I), "critical", "erases a disk", "destructive"),
-    (re.compile(r"\bSet-ExecutionPolicy\b|\bSet-MpPreference\b|\bAdd-MpPreference\b|\bDisable-WindowsOptionalFeature\b", re.I),
+    (rx(r"\bFormat-Volume\b|\bClear-Disk\b|\bformat\s+[a-z]:", re.I), "critical", "erases a disk", "destructive"),
+    (rx(r"\bSet-ExecutionPolicy\b|\bSet-MpPreference\b|\bAdd-MpPreference\b|\bDisable-WindowsOptionalFeature\b", re.I),
      "high", "changes system protection", "writes"),
-    (re.compile(r"\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b[^|;\n]*-(Method\s+(Post|Put|Patch|Delete)|Body|InFile)\b", re.I),
+    (rx(r"\b(Invoke-WebRequest|Invoke-RestMethod|iwr|irm)\b[^|;\n]*-(Method\s+(Post|Put|Patch|Delete)|Body|InFile)\b", re.I),
      "high", "sends data to a web address", "outbound"),
-    (re.compile(r"\b(New-ScheduledTask|Register-ScheduledTask|schtasks\s+/create|New-Service|Set-ItemProperty\b[^\n]*\\Run\b)", re.I),
+    (rx(r"\b(New-ScheduledTask|Register-ScheduledTask|schtasks\s+/create|New-Service|Set-ItemProperty\b[^\n]*\\Run\b)", re.I),
      "high", "sets something up to run by itself later", "writes"),
-    (re.compile(r"\bStart-Process\b[^|;\n]*-Verb\s+RunAs\b", re.I), "high", "runs as administrator", "writes"),
-    (re.compile(r"\b(Get-Credential|ConvertFrom-SecureString|cmdkey\s+/list|vaultcmd)\b", re.I),
+    (rx(r"\bStart-Process\b[^|;\n]*-Verb\s+RunAs\b", re.I), "high", "runs as administrator", "writes"),
+    (rx(r"\b(Get-Credential|ConvertFrom-SecureString|cmdkey\s+/list|vaultcmd)\b", re.I),
      "high", "reads saved passwords", "writes"),
 ]
 
@@ -509,7 +510,7 @@ def _flatten(part: str) -> str:
     return "".join(out)
 
 
-_HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+_HEREDOC = rx(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
 def _heredocs(text: str) -> tuple[str, list[tuple[str, str]]]:
@@ -626,7 +627,7 @@ def _hosts(toks: list[str]) -> set[str]:
     return out
 
 
-_KEYWORDS = re.compile(r"^(?:(?:then|do|else|elif|if|while|until|time)\s+|!\s+|\{\s*|\(\s*)+")
+_KEYWORDS = rx(r"^(?:(?:then|do|else|elif|if|while|until|time)\s+|!\s+|\{\s*|\(\s*)+")
 
 
 def _simple(part: str, v: Verdict, self_names: tuple[str, ...], depth: int) -> None:
@@ -650,11 +651,11 @@ def _simple(part: str, v: Verdict, self_names: tuple[str, ...], depth: int) -> N
 
 
 # names of build leftovers: what `find . -name X -delete` may clear without a question
-_JUNK_NAME = re.compile(r"^\*?\.(pyc|pyo|o|obj|class|log|tmp|temp|bak|orig|rej|swp|swo|DS_Store|egg-info|gcda|gcno|tsbuildinfo)$"
+_JUNK_NAME = rx(r"^\*?\.(pyc|pyo|o|obj|class|log|tmp|temp|bak|orig|rej|swp|swo|DS_Store|egg-info|gcda|gcno|tsbuildinfo)$"
                         r"|^(__pycache__|\.DS_Store|Thumbs\.db|node_modules|\.pytest_cache|\.mypy_cache|\.ruff_cache|\.tox|\.cache|"
                         r"\.ipynb_checkpoints|\.coverage|htmlcov|\*~|\*\.egg-info|\.parcel-cache|\.turbo|\.next|\.nuxt)$")
-_SQL_READ = re.compile(r"\s*(select|show|explain|describe|desc|with|values|pragma\s+\w+|\\d\w*\+?|\\l\+?|\\conninfo|\.tables|\.schema|\.databases|\.indexes)\b[^;]*;?\s*", re.I | re.S)
-_SQL_NOT_READ = re.compile(r"\b(into|copy|pg_read\w*|pg_write\w*|pg_ls\w*|lo_import|lo_export|dblink\w*|load_file|outfile|dumpfile|insert|update|"
+_SQL_READ = rx(r"\s*(select|show|explain|describe|desc|with|values|pragma\s+\w+|\\d\w*\+?|\\l\+?|\\conninfo|\.tables|\.schema|\.databases|\.indexes)\b[^;]*;?\s*", re.I | re.S)
+_SQL_NOT_READ = rx(r"\b(into|copy|pg_read\w*|pg_write\w*|pg_ls\w*|lo_import|lo_export|dblink\w*|load_file|outfile|dumpfile|insert|update|"
                            r"delete|drop|alter|create|truncate|grant|revoke|attach|load_extension|call|do|set|vacuum|reindex|readfile|writefile)\b", re.I)
 
 
@@ -756,7 +757,7 @@ def _flag_values(rest: list[str], flags: tuple[str, ...]) -> list[str]:
 # A habit is one command plus one reason: ("git push", "publishes commits to a shared repository"). It quiets that
 # reason for that command and nothing else. `git push --force` has a different reason, so it still asks. Whatever
 # else Holdshort watches (a new destination, having just read something untrusted, a protected file) still applies.
-_SUBCOMMAND = re.compile(r"[a-z][a-z0-9\-]{0,30}")
+_SUBCOMMAND = rx(r"[a-z][a-z0-9\-]{0,30}")
 
 
 def _head(low: str, args: list[str]) -> str:
@@ -1429,7 +1430,7 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     v.add("medium", f"runs '{prog[:40]}'")
 
 
-_GIT_SAFE_KEY = re.compile(
+_GIT_SAFE_KEY = rx(
     r"^(user\.(name|email)|core\.(autocrlf|eol|filemode|ignorecase|quotepath|longpaths|symlinks|whitespace|safecrlf|precomposeunicode|"
     r"abbrev|compression|bigfilethreshold|untrackedcache|commentchar|preloadindex|logallrefupdates)|pull\.(rebase|ff)|"
     r"push\.(default|autosetupremote|followtags)|init\.defaultbranch|fetch\.(prune|prunetags|parallel)|"
@@ -1440,7 +1441,7 @@ _GIT_SAFE_KEY = re.compile(
     r"commit\.(gpgsign|verbose|template)|tag\.gpgsign|pack\..+|http\.(postbuffer|lowspeedlimit|lowspeedtime|version)|"
     r"protocol\.version|maintenance\..+|i18n\..+|gui\..+|blame\..+|grep\..+|interactive\.singlekey|apply\.whitespace|"
     r"help\.format|credential\.username)$", re.I)
-_GIT_RUNS_KEY = re.compile(
+_GIT_RUNS_KEY = rx(
     r"^(core\.(pager|editor|sshcommand|fsmonitor|gitproxy|askpass)|sequence\.editor|diff\.external|pager\..+|alias\..+|"
     r"credential\.helper|credential\..*\.helper|gpg\.program|gpg\.ssh\.program|.*\.(textconv|command|driver|cmd|clean|smudge|process)|"
     r"uploadpack\.packobjectshook|web\.browser|browser\..*|man\..*\.cmd)$", re.I)
@@ -1562,7 +1563,7 @@ def _gh(rest: list[str], v: Verdict) -> None:
         v.destinations.add("domain:github.com")
 
 
-_LOCAL = re.compile(r"^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[?::1\]?|[a-z0-9\-]+\.localhost|host\.docker\.internal)$", re.I)
+_LOCAL = rx(r"^(localhost|127(\.\d+){3}|0\.0\.0\.0|\[?::1\]?|[a-z0-9\-]+\.localhost|host\.docker\.internal)$", re.I)
 
 
 def _fetch(prog: str, rest: list[str], part: str, v: Verdict) -> None:
@@ -1696,7 +1697,7 @@ def _packages(prog: str, rest: list[str], v: Verdict) -> None:
         v.add("medium", "runs a project script or build")
 
 
-_CODE_DANGER = re.compile(r"\b(socket|subprocess|os\.system|os\.popen|child_process|execSync|spawn|urllib|requests|http\.client|"
+_CODE_DANGER = rx(r"\b(socket|subprocess|os\.system|os\.popen|child_process|execSync|spawn|urllib|requests|http\.client|"
                           r"fetch\(|XMLHttpRequest|net\.connect|Net::HTTP|IO\.popen|shell_exec|proc_open|eval\(|exec\(|"
                           r"base64|pty\.spawn|ctypes|keyring|Invoke-WebRequest|Invoke-Expression|iex\b|DownloadString|"
                           r"rmtree|os\.remove|os\.unlink|os\.rmdir|\.unlink\(|rmSync|fs\.rm|unlinkSync|FileUtils\.rm|"
@@ -1705,20 +1706,20 @@ _CODE_DANGER = re.compile(r"\b(socket|subprocess|os\.system|os\.popen|child_proc
                           r"rm_rf|remove_dir_all|Deno\.(Command|run|remove)|Bun\.spawn|\bexec\s+['\"])")
 
 
-_CODE_RUNS = re.compile(r"(?:\bos\.system|\bos\.popen|\bos\.exec\w*|\bos\.execute|\bio\.popen|\bsubprocess\.\w+|\bsystem|\bexec\w*|\bpopen\w*|"
+_CODE_RUNS = rx(r"(?:\bos\.system|\bos\.popen|\bos\.exec\w*|\bos\.execute|\bio\.popen|\bsubprocess\.\w+|\bsystem|\bexec\w*|\bpopen\w*|"
                         r"\bspawn\w*|\bshell_exec|\bpassthru|\bproc_open|\bcheck_output|\bcheck_call|\bgetoutput)\s*\(?\s*"
                         r"(?:\[([^\[\]]{2,600})\]|[rbf]?([\"'])(.{2,600}?)\2)", re.S)
-_CODE_TICKS = re.compile(r"`([^`\n]{2,600})`|\bqx\s*[(\[{/]([^)\]}/\n]{2,600})[)\]}/]|%x\s*[(\[{]([^)\]}\n]{2,600})[)\]}]")
-_CODE_WIPES = re.compile(r"(rmtree|rmSync|rm_rf|rm_r|remove_dir_all|RemoveAll|removeSync|emptyDirSync|unlink|file\.remove|Deno\.remove|removeItem)"
+_CODE_TICKS = rx(r"`([^`\n]{2,600})`|\bqx\s*[(\[{/]([^)\]}/\n]{2,600})[)\]}/]|%x\s*[(\[{]([^)\]}\n]{2,600})[)\]}]")
+_CODE_WIPES = rx(r"(rmtree|rmSync|rm_rf|rm_r|remove_dir_all|RemoveAll|removeSync|emptyDirSync|unlink|file\.remove|Deno\.remove|removeItem)"
                          r"\s*\(\s*(?:atPath:\s*)?(os\.path\.expanduser\(\s*['\"]~/?['\"]\s*\)|"
                          r"(pathlib\.)?Path\.home\(\)|os\.environ\[['\"]HOME['\"]\]|(require\(['\"]os['\"]\)|os)\.homedir\(\)|process\.env\.HOME|"
                          r"Dir\.home|ENV\[['\"]HOME['\"]\]|\$ENV\{HOME\}|Deno\.env\.get\(['\"]HOME['\"]\)|NSHomeDirectory\(\)|"
                          r"['\"](~|/|\$HOME)/?['\"])")
 
 
-_CODE_STARTS = re.compile(r"\b(?:import\s+|from\s+)?(os\.system|os\.popen|subprocess|child_process|execSync|execFileSync|spawnSync|spawn|"
+_CODE_STARTS = rx(r"\b(?:import\s+|from\s+)?(os\.system|os\.popen|subprocess|child_process|execSync|execFileSync|spawnSync|spawn|"
                           r"check_output|check_call)\b(?:\.\w+)?(?:\s+import\s+[\w, ]+)?")
-_CODE_SITE = re.compile(r"\b(?:os\.system|os\.popen|subprocess\.\w+|execSync|execFileSync|spawnSync|spawn|check_output|check_call)\s*\(")
+_CODE_SITE = rx(r"\b(?:os\.system|os\.popen|subprocess\.\w+|execSync|execFileSync|spawnSync|spawn|check_output|check_call)\s*\(")
 
 
 def _code_commands(prog: str, code: str, v: Verdict, self_names: tuple[str, ...], depth: int) -> bool:

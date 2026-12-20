@@ -863,6 +863,7 @@ def cmd_doctor(a) -> int:
                 print(f"  ok: {AGENTS[agent]}: checked by Holdshort"
                       + ("  (in Codex, run /hooks once to approve it)" if agent == "codex" else ""))
         else:
+            ok = False       # the app is here and its own tools are unchecked: that is not "all good"
             print(f"  ! {AGENTS[agent]}: only its MCP servers are covered; shell commands and file edits are not. Fix: holdshort wrap")
 
     from .cloud import Client, verified_policy_toml

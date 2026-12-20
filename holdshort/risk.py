@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from ._lite import rx
 
 # Word lists are matched against tool names split on _ - . and camelCase,
 # plus the tool description.
@@ -34,20 +35,20 @@ MEDIUM = {
 
 # Argument patterns that make a single call risky no matter which tool it is.
 DANGEROUS_ARGS = [
-    (re.compile(r"\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r", re.I), "deletes files recursively (rm -rf)"),
-    (re.compile(r"(curl|wget)[^|;&]*\|\s*(ba|z)?sh\b", re.I), "downloads and runs a script"),
-    (re.compile(r"\b(drop|truncate)\s+(table|database)\b", re.I), "deletes a database table"),
-    (re.compile(r"\bdelete\s+from\s+\w+\s*(;|$)", re.I), "deletes every row in a table"),
-    (re.compile(r"\bmkfs\b|\bdd\s+if=", re.I), "can wipe a disk"),
-    (re.compile(r"chmod\s+-R\s+777", re.I), "makes files world-writable"),
+    (rx(r"\brm\s+-[a-z]*r[a-z]*f|\brm\s+-[a-z]*f[a-z]*r", re.I), "deletes files recursively (rm -rf)"),
+    (rx(r"(curl|wget)[^|;&]*\|\s*(ba|z)?sh\b", re.I), "downloads and runs a script"),
+    (rx(r"\b(drop|truncate)\s+(table|database)\b", re.I), "deletes a database table"),
+    (rx(r"\bdelete\s+from\s+\w+\s*(;|$)", re.I), "deletes every row in a table"),
+    (rx(r"\bmkfs\b|\bdd\s+if=", re.I), "can wipe a disk"),
+    (rx(r"chmod\s+-R\s+777", re.I), "makes files world-writable"),
     # [/\\]+ and not "/": a Windows path arrives with backslashes, doubled once it is inside JSON
-    (re.compile(r"(id_(rsa|ed25519)(?!\.pub)\b|\.aws([/\\]+(credentials|sso|cli)|[/\\]*(?=[\s\"']|\\+[\"']|$))|\.ssh[/\\]+(?![/\\]|known_hosts\b|[\w.\-]*\.pub\b)|\.env\b|\.npmrc|\.pypirc"
+    (rx(r"(id_(rsa|ed25519)(?!\.pub)\b|\.aws([/\\]+(credentials|sso|cli)|[/\\]*(?=[\s\"']|\\+[\"']|$))|\.ssh[/\\]+(?![/\\]|known_hosts\b|[\w.\-]*\.pub\b)|\.env\b|\.npmrc|\.pypirc"
                 r"|\.config[/\\]+gcloud|\.azure[/\\]+|\.oci[/\\]+|\.terraform\.d[/\\]+credentials|\.cargo[/\\]+credentials|\.gem[/\\]+credentials)", re.I), "touches secret or key files"),
-    (re.compile(r"\b(AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"),
+    (rx(r"\b(AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|xox[baprs]-[A-Za-z0-9-]{10,})"),
      "contains what looks like a secret key"),
 ]
 
-_SPLIT = re.compile(r"[_\-.\s/:]+|(?<=[a-z])(?=[A-Z])")
+_SPLIT = rx(r"[_\-.\s/:]+|(?<=[a-z])(?=[A-Z])")
 
 
 def _words(text: str) -> list[str]:
@@ -103,7 +104,7 @@ def reasons_are_internet(reasons: list[str]) -> bool:
 _SEP = r"[/\\\\]+"   # a path separator as it appears in JSON: / or an escaped backslash
 # Files that run by themselves later (a new terminal, a login, a git command, a scheduled job). Changing
 # one is how a tricked agent gets code running outside Holdshort, so a change always goes to a person.
-AUTORUN = re.compile(
+AUTORUN = rx(
     r"(?:^|[/\\\\\"'\s])\.(?:bashrc|bash_profile|bash_login|bash_logout|bash_aliases|zshrc|zshenv|zprofile|zlogin|zlogout|"
     r"profile|cshrc|tcshrc|kshrc|xinitrc|xprofile|xsessionrc|envrc|gitconfig)\b"
     r"|config\.fish\b|" + _SEP + r"fish" + _SEP + r"conf\.d" + _SEP +
@@ -118,9 +119,9 @@ AUTORUN = re.compile(
     r"|(?:site-packages|dist-packages|getusersitepackages|getsitepackages|USER_SITE)[^\n]{0,300}\.pth\b"
     r"|\.aws" + _SEP + r"config\b", re.I)
 # an editor task that starts by itself when the folder is opened
-EDITOR_AUTORUN = re.compile(r"\.vscode[/\\]+tasks\.json")
+EDITOR_AUTORUN = rx(r"\.vscode[/\\]+tasks\.json")
 AUTORUN_WHY = "changes a file that runs by itself later (at login, in a new terminal, or when git runs)"
-SECRET_STORES = re.compile(
+SECRET_STORES = rx(
     r"(?:^|[/\\\\\"'\s])\.(?:netrc|git-credentials|pgpass|kube" + _SEP + r"config|docker" + _SEP + r"config\.json|gnupg" + _SEP + r")"
     r"|id_(?:ecdsa|dsa)\b|application_default_credentials\.json|" + _SEP + r"gh" + _SEP + r"hosts\.yml"
     r"|\.keychain(?:-db)?\b|" + _SEP + r"(?:Login Data|Cookies(?:\.sqlite)?)(?=\")|wallet\.dat\b"
