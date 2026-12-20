@@ -51,6 +51,12 @@ Holdshort never makes the app more permissive. When your policy allows an action
 
 Text that is only data is left alone: a commit message or a search pattern that mentions `rm -rf` is not a command.
 
+### Strict mode
+
+By default a program Holdshort has no rule for runs and is logged. That keeps it quiet, and it is also how new attacks get through. `holdshort strict on` changes that one thing: a program with no rule is held the first time an agent runs it, and remembered after your yes. Programs your agents already ran through Holdshort count as known, so turning it on after a week of use asks about very little. Across 565 everyday test actions, with each yes remembered, strict mode asked 15 extra questions, one for each program it had not seen.
+
+Turning it on needs nobody's leave; turning it off needs a person at the keyboard, and an agent that tries is refused. A policy file can force it either way with `unknown_programs = "ask"` or `"allow"`.
+
 ### One command downloads, a later one runs
 
 Holdshort also remembers across commands. A file that a shell command saved from the internet is noted with where it came from, and the command that later runs, installs or opens it is held: "runs a file that an earlier command downloaded (install.sh, from x.example)". The same goes for a repository cloned in one command and built or run in the next, which asks the first time for that repository. Moving or copying the file carries the note; reading it or unpacking it does not ask; after one yes the file is not asked about again.
