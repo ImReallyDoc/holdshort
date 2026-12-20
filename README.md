@@ -9,6 +9,7 @@
 ## Try it in one minute
 
 ```bash
+git clone https://github.com/ImReallyDoc/holdshort && cd holdshort
 pip install .        # Python 3.11+, no other dependencies
 holdshort demo
 ```

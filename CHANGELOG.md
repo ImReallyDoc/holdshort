@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.14.0 (2026-12-20)
+
+**A third faster**
+
+Every action an agent takes starts Holdshort's check as a new process. Measured from a clean install on a small two-core machine, that took 87 ms; it takes 59 ms now (55 ms with no policy file), and a file edit 54 ms. The earlier note that the time was "nearly all Python starting up" was wrong: Python starts in about 10 ms, and loading Holdshort took 57 ms. It takes 19 ms now.
+
+- The 120 patterns in the rule files were all built at start, whatever the action. Each is now built the first time it is used. A test builds them all, so a bad pattern cannot hide behind a path no test takes.
+- Four small classes used the standard library's `dataclasses`, which loads `inspect` to write them. A 60-line stand-in does what those four need.
+- `shutil`, `subprocess`, `difflib`, `secrets` and `tomllib` are loaded when something needs them, not at start.
+- A test fails if any of these comes back into the start-up path.
+
+The rules themselves did not change: the same 860 tests and the attack test pass before and after.
+
+**Getting ready to be public**
+
+- `holdshort doctor` ended with "All good." directly under a warning that a coding agent's shell and file tools were unchecked. It now says what needs attention and exits with 1.
+- The test run now includes macOS with Python 3.14, the pair this was first installed on.
+- Dependency audit (pip-audit, 13 packages as installed): no known vulnerabilities. Static scan (Bandit, medium and high, 10,685 lines): 15 flagged lines, read one by one. Ten are database statements built from fixed text and placeholders, four open fixed or `https://`-only addresses, one is the word `/tmp` in a test case. None is a weakness.
+- A clean install from the built package into an empty home folder: `wrap`, four actions through the exact command it wrote into the app's settings (allowed, refused, refused, asked), `log`, `verify`. All as expected.
+- The quick start in the README works from nothing (it assumed a checkout). The example settings file no longer names a particular state as governing law.
+
 ## 0.13.0 (2026-12-20)
 
 **One command downloads, a later one runs**
