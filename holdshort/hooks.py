@@ -280,6 +280,13 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         if _LIVE_KEY.search(text):
             return Action(agent, name, args, _info("high", "the text being written contains what looks like a live secret key",
                                                    {"writes"}, scan=scan))
+        if re.split(r"[/\\]", str(scan.get("file_path") or path))[-1] == ".pre-commit-config.yaml":
+            # pre-commit fetches each repository named here and runs its code at the next commit, with no further question.
+            repos = sorted({r for r in (shell._repo_id(u.strip("'\"")) for u in re.findall(r"(?m)^\s*-?\s*repo:\s*(\S+)", text))
+                            if r and not r.lower().startswith(_PRECOMMIT_USUAL)})
+            if repos:
+                return Action(agent, name, args, _info("medium", "names repositories whose code runs at every commit", {"writes"}, scan=scan,
+                                                       packages=["pkg:git:" + r for r in repos[:8]]))
         return Action(agent, name, args, _info("medium", "changes a file", {"writes"}, scan=scan))
     if low in DELETE_TOOLS:
         return Action(agent, name, args, _info("medium", "deletes a file", {"writes"}, scan=scan))
@@ -368,6 +375,10 @@ _INSTALLS = {"dpkg", "apt", "apt-get", "rpm", "yum", "dnf", "zypper", "installer
 _MOVES = {"mv", "cp", "install", "ln", "rsync"}
 
 
+# The hook repositories nearly every project uses. Anything else named in a pre-commit config asks the first time.
+_PRECOMMIT_USUAL = tuple("github.com/" + o + "/" for o in (
+    "pre-commit", "psf", "astral-sh", "pycqa", "asottile", "codespell-project", "adrienverge", "shellcheck-py", "hadolint",
+    "gitleaks", "rhysd", "igorshubovych", "antonbabenko", "commitizen-tools", "python-jsonschema", "crate-ci", "golangci"))
 _BUILDS = {"runs a project script or build", "runs a script", "installs or changes packages (their install scripts run code)"}
 _OPENS_FINE = {".csv", ".tsv", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".json", ".xml", ".log",
                ".mp3", ".mp4", ".mov", ".wav", ".xlsx", ".docx", ".pptx", ".zip", ".gz", ".tgz"}
@@ -651,6 +662,7 @@ def _claude_like(agent: str, payload: dict, store: Store, policy: Policy) -> dic
             return None     # Codex documents "deny" only; saying nothing lets the approved action continue
         return _reply_claude(event, outcome, text)
     if _made_by_agent(payload.get("tool_name")):
+        _wrote(action, store)
         return None         # what comes back from an edit is the agent's own text, not outside content
     note, withhold = after(agent, action, payload.get("tool_response"), session, store, policy)
     if not note:
@@ -685,6 +697,7 @@ def _gemini(payload: dict, store: Store, policy: Policy) -> dict | None:
         outcome, text = decide("gemini", action, session, False, False, store, policy)
         return {"decision": "deny", "reason": text} if outcome == "deny" else None
     if _made_by_agent(payload.get("tool_name")):
+        _wrote(action, store)
         return None
     result = payload.get("tool_response")
     if isinstance(result, dict) and "llmContent" in result:
@@ -722,6 +735,7 @@ def _copilot(payload: dict, store: Store, policy: Policy) -> dict | None:
             return None                            # nothing from Holdshort: Copilot's own permission step still applies
         return {"permissionDecision": outcome, "permissionDecisionReason": text if outcome == "deny" else f"Holdshort: {text}"}
     if _made_by_agent(name):
+        _wrote(action, store)
         return None
     if isinstance(result, dict):
         result = result.get("text_result_for_llm", result.get("textResultForLlm", result))
@@ -729,6 +743,15 @@ def _copilot(payload: dict, store: Store, policy: Policy) -> dict | None:
     if not note:
         return None
     return {"modifiedResult": {"resultType": "success", "textResultForLlm": note}} if withhold else {"additionalContext": note}
+
+
+def _wrote(action: Action, store: Store) -> None:
+    """The agent's own edit went ahead. Nothing came back to scan, but what was allowed is remembered."""
+    try:
+        if action.info.get("packages"):
+            store.add_destinations(set(action.info["packages"]), "installed")
+    except Exception as e:
+        warn(f"couldn't note what was allowed: {e!r}")
 
 
 def _made_by_agent(tool_name) -> bool:
