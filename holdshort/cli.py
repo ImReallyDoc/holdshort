@@ -812,15 +812,31 @@ def cmd_undo(a) -> int:
         for p, why in done["failed"]:
             print(f"  couldn't restore {p}: {why}", file=sys.stderr)
         return 1 if done["failed"] else 0
-    snaps = list_snapshots(root, 30)
+    snaps = list_snapshots(root, 600)
     if not a.id:
         if not snaps:
             print("No snapshots yet. Holdshort saves a copy of a file before an agent changes it.")
             return 0
         print("Recent changes you can undo (newest first):")
+        sizes: dict[str, int] = {}
         for m in snaps:
+            if m.get("batch"):
+                sizes[m["batch"]] = sizes.get(m["batch"], 0) + 1
+        shown, seen = 0, set()
+        for m in snaps:
+            batch = m.get("batch")
+            if batch in seen:
+                continue                    # the files of one deleted folder are one line, and come back together
             t = time.strftime("%b %d %H:%M", time.localtime(m["ts"]))
-            print(f"  {m['id']}  {t}  {m['tool']:<18} {m['path']}")
+            if batch:
+                seen.add(batch)
+                n = sizes[batch]
+                print(_for_terminal(f"  {batch}  {t}  {m['tool']:<18} {m.get('folder')}{os.sep}  (a deleted folder: {n} file{'s' if n != 1 else ''})"))
+            else:
+                print(_for_terminal(f"  {m['id']}  {t}  {m['tool']:<18} {m['path']}"))
+            shown += 1
+            if shown >= 30:
+                break
         print("Restore one with: holdshort undo <id>      A whole agent session at once: holdshort undo --session")
         return 0
     try:
@@ -829,7 +845,7 @@ def cmd_undo(a) -> int:
         print(f"Couldn't undo: {e}", file=sys.stderr)
         return 1
     Store().log("holdshort", "guard", None, "undone", None, {"event": "undo", "snapshot": a.id, "path": path})
-    print(f"Restored {path} (the version you replaced was kept next to it as .before-undo).")
+    print(f"Restored {path}. If a newer version was there, it was kept next to it with .before-undo on its name.")
     return 0
 
 
@@ -1027,7 +1043,7 @@ def main(argv: list[str] | None = None) -> int:
     w.set_defaults(fn=cmd_wrap)
 
     hk = sub.add_parser("hook", help="check one action from a coding agent (called by the app, not by you)")
-    hk.add_argument("agent", choices=["claude-code", "codex", "cursor"])
+    hk.add_argument("agent", choices=["claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf"])
     hk.set_defaults(fn=cmd_hook)
 
     u = sub.add_parser("unwrap", help="undo `holdshort wrap`")

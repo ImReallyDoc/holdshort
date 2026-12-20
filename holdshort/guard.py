@@ -39,6 +39,7 @@ from ._lite import later, rx
 difflib = later("difflib")       # loaded on first use
 shutil = later("shutil")       # loaded on first use
 secrets = later("secrets")       # loaded on first use
+stat = later("stat")       # loaded on first use
 
 # ---- what kind of tool is this? ---------------------------------------------------
 # Tool names are split into words; the first real verb decides. Words that are both a noun
@@ -339,13 +340,49 @@ def prune_snapshots(root: Path, keep_days: float = 14, max_bytes: int = 1_000_00
             shutil.rmtree(d, ignore_errors=True)
 
 
+_REMOVES = re.compile(r"(?:^|[\s;&|(])(?:sudo\s+)?(?:rm|rmdir|shred|srm|rimraf|trash|rd|del|Remove-Item)\b|\bgit\s+clean\b|\s-delete\b", re.I)
+FOLDER_FILES, FOLDER_BYTES = 200, 50_000_000      # the size of folder whose files are copied before a command deletes it
+
+
+def _files_under(folder: Path) -> list[Path] | None:
+    """Every ordinary file in a folder, or None if there are too many to copy (a build or packages folder)."""
+    out, total = [], 0
+    for base, _dirs, names in os.walk(folder, followlinks=False):
+        for n in names:
+            q = Path(base) / n
+            try:
+                if q.is_symlink() or not q.is_file():
+                    continue
+                total += q.stat().st_size
+            except OSError:
+                continue
+            out.append(q)
+            if len(out) > FOLDER_FILES or total > FOLDER_BYTES:
+                return None
+    return out
+
+
 def snapshot(root: Path, tool: str, args: dict, event_hint: str = "") -> list[dict]:
-    """Copy local files a call is about to change, so the change can be undone."""
+    """Copy local files a call is about to change, so the change can be undone. When a shell command deletes a
+    folder, the files in it are copied too if the folder is small (200 files, 50 MB), and undo brings them back together."""
     prune_snapshots(root)
     saved = []
+    removing = bool(_REMOVES.search(str(args.get("command") or "")))
+    targets: list[tuple[Path, Path | None]] = []
     for p in target_paths(args)[:20]:
         try:
+            if removing and p.is_dir() and not p.is_symlink():
+                targets += [(q, p) for q in (_files_under(p) or [])]
+            else:
+                targets.append((p, None))
+        except OSError:
+            continue
+    batches: dict[str, str] = {}
+    for p, folder in targets[:400]:
+        try:
             sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+            while (root / sid).exists():
+                sid = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
             if event_hint and not p.exists() and p.parent.is_dir():
                 # Nothing to copy, but worth knowing later: this file didn't exist before the session touched it.
                 d = root / sid
@@ -357,10 +394,13 @@ def snapshot(root: Path, tool: str, args: dict, event_hint: str = "") -> list[di
                 continue
             d = root / sid
             d.mkdir(parents=True, exist_ok=True, mode=0o700)
+            mode = stat.S_IMODE(p.stat().st_mode)
             shutil.copy2(p, d / "file")
             os.chmod(d / "file", 0o600)   # the copy is private even if the original wasn't
             meta = {"id": sid, "path": str(p.resolve()), "tool": tool, "ts": time.time(), "size": p.stat().st_size,
-                    "sha256": hashlib.sha256((d / "file").read_bytes()).hexdigest(), "hint": event_hint}
+                    "sha256": hashlib.sha256((d / "file").read_bytes()).hexdigest(), "hint": event_hint, "mode": mode}
+            if folder is not None:
+                meta |= {"batch": batches.setdefault(str(folder), sid), "folder": str(folder.resolve())}
             (d / "meta.json").write_text(json.dumps(meta))
             saved.append(meta)
         except OSError:
@@ -426,26 +466,68 @@ def restore_session(root: Path, group: dict) -> dict:
     done, failed = [], []
     for m in plan["restore"]:
         try:
-            done.append(restore(root, m["id"]))
+            done.append(restore_one(root, m["id"]))
         except (OSError, ValueError) as e:
             failed.append((m["path"], str(e)))
     return {"restored": done, "failed": failed, "unchanged": [m["path"] for m in plan["unchanged"]], "new": plan["new"]}
 
 
-def restore(root: Path, sid: str) -> str:
+def restore_one(root: Path, sid: str) -> str:
+    """Put one saved copy back where it came from, with the permissions the file had."""
     if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", sid):
         raise ValueError("unknown snapshot")
     d = root / sid
-    meta = json.loads((d / "meta.json").read_text())
-    src = d / "file"
-    if hashlib.sha256(src.read_bytes()).hexdigest() != meta["sha256"]:
+    try:
+        meta = json.loads((d / "meta.json").read_text())
+        src = d / "file"
+        data = src.read_bytes()
+    except FileNotFoundError:
+        raise ValueError("there is no saved copy with that id (run `holdshort undo` to see the list)") from None
+    if hashlib.sha256(data).hexdigest() != meta["sha256"]:
         raise ValueError("the snapshot was modified; not restoring it")
     target = Path(meta["path"])
+    if target.is_dir() and not target.is_symlink():
+        raise ValueError(f"there is a folder at {target} now; move it aside first")
+    mode = meta.get("mode")
     if target.exists():
-        shutil.copy2(target, target.with_name(target.name + ".before-undo"))
+        if mode is None:                    # a copy saved before 0.25 did not record them: keep what the file has now
+            mode = stat.S_IMODE(target.stat().st_mode)
+        kept, n = target.with_name(target.name + ".before-undo"), 1
+        while kept.exists():                # an earlier undo's copy is not overwritten
+            n += 1
+            kept = target.with_name(f"{target.name}.before-undo-{n}")
+        shutil.copy2(target, kept)
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, target)
+    shutil.copyfile(src, target)
+    try:
+        os.chmod(target, mode if mode is not None else 0o644)       # the saved copy itself is kept private (0600)
+    except OSError:
+        pass
     return str(target)
+
+
+def restore(root: Path, sid: str) -> str:
+    """Undo one change. If the copy is one of the files of a folder that a command deleted, the whole folder comes back."""
+    if not re.fullmatch(r"[0-9]{8}-[0-9]{6}-[0-9a-f]{6}", sid):
+        raise ValueError("unknown snapshot")
+    try:
+        meta = json.loads((root / sid / "meta.json").read_text())
+    except (OSError, ValueError):
+        meta = {}
+    batch = meta.get("batch")
+    if not batch:
+        return restore_one(root, sid)
+    done, failed = 0, []
+    for m in list_snapshots(root, 5000):
+        if m.get("batch") == batch:
+            try:
+                restore_one(root, m["id"])
+                done += 1
+            except (OSError, ValueError) as e:
+                failed.append(f"{m['path']}: {e}")
+    if failed:
+        raise ValueError(f"restored {done} of {done + len(failed)} files in {meta.get('folder')}; could not restore " + "; ".join(failed[:3]))
+    return f"{meta.get('folder')} ({done} file{'s' if done != 1 else ''})"
 
 
 # ---- tools Holdshort offers to the agent ------------------------------------------------

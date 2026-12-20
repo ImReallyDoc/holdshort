@@ -95,6 +95,8 @@ def make_handler(store: Store, token: str, port: int, key: str | None = None):
         server_version = "Holdshort"
         sys_version = ""
 
+        timeout = 20        # seconds a connection may sit silent; without it, one that never finishes its request holds a thread for good
+
         def log_message(self, *a):
             pass
 
@@ -145,7 +147,7 @@ def make_handler(store: Store, token: str, port: int, key: str | None = None):
                 self._send(415, b"json only", "text/plain")
                 return None
             try:
-                length = min(int(self.headers.get("Content-Length", "0")), 10_000)
+                length = max(0, min(int(self.headers.get("Content-Length", "0")), 10_000))
                 body = json.loads(self.rfile.read(length) or b"{}")
                 return body if isinstance(body, dict) else {}
             except ValueError:
@@ -298,11 +300,20 @@ def make_handler(store: Store, token: str, port: int, key: str | None = None):
     return Handler
 
 
+class QuietServer(ThreadingHTTPServer):
+    """A connection that is dropped or goes silent is not news: say nothing, where the stock server prints a stack trace
+    into the terminal the dashboard was started from."""
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        pass
+
+
 def serve(port: int = 7777, open_browser: bool = True, store: Store | None = None) -> None:
     store = store or Store()
     token, key = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     try:
-        httpd = ThreadingHTTPServer(("127.0.0.1", port), make_handler(store, token, port, key))
+        httpd = QuietServer(("127.0.0.1", port), make_handler(store, token, port, key))
     except OSError:
         print(f"Port {port} is busy. Is the dashboard already open? Try: holdshort dashboard --port {port + 1}")
         return

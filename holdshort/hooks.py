@@ -1129,6 +1129,28 @@ _HISTORY_DIR = rx(r"[/\\]\.claude[/\\]projects(?:[/\\]|$)")
 _PLUGIN_DIR = rx(r"[/\\]\.claude[/\\]plugins(?:[/\\]|$)")     # where Claude Code keeps installed plugins, Holdshort's included
 
 
+def _local_packages(cmd: str, where: str, v: "shell.Verdict") -> None:
+    """`npx eslint` in a project that already has eslint installed runs the copy under node_modules and fetches nothing,
+    so it is not "the first time installing eslint". It is a file of the project being run, and is read like one."""
+    if not where:
+        return
+    for entry in [p for p in v.packages if p.startswith(("pkg:npx:", "pkg:pnpx:", "pkg:bunx:", "pkg:pnpm:", "pkg:yarn:"))]:
+        name = entry.split(":", 2)[2]
+        if not name or re.search(re.escape(name) + r"@[\w.^~<>=*-]", cmd):
+            continue                        # a version was asked for by name: that one may be fetched
+        folder = os.path.abspath(where)
+        for _ in range(6):
+            local = os.path.join(folder, "node_modules", ".bin", name.split("/")[-1])
+            found = local if os.path.exists(local) else local + ".cmd" if os.path.exists(local + ".cmd") else ""
+            if found:
+                v.packages.discard(entry)
+                v.scripts.append(("", found))
+                break
+            if os.path.dirname(folder) == folder:
+                break
+            folder = os.path.dirname(folder)
+
+
 # -- Holdshort's own program -------------------------------------------------------------------------------------------
 # The apps run Holdshort as a program on this computer. If that program is deleted, emptied, swapped or made unrunnable,
 # most apps carry on as if no check had been asked for. So its files are off limits to the agents it checks.
@@ -1337,6 +1359,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         if v.destinations and where:       # `sometool x.sh`: a name that is a file in this folder is that file, not the website x.sh
             v.destinations = {d for d in v.destinations if not (d.startswith("domain:") and _is_file(d[7:], where))}
         _script_args(cmd, where, v)
+        _local_packages(cmd, where, v)
         _read_scripts(v, where)
         _project_files(cmd, where, v)
         _temp_programs(v, where, cmd)
@@ -1653,19 +1676,22 @@ def _decide(agent: str, action: Action, session: str, interactive: bool, can_ask
                        "params": {"name": action.tool, "arguments": action.args}})
     if not sink.done.wait(policy.approval_timeout + 20):
         return "deny", "Blocked by Holdshort: no decision was reached in time. Tell the user."
-    if asked:
-        return "ask", asked[0].reason
-    if sink.refusal is not None:
+    if sink.refusal is not None and not asked:
         return "deny", sink.refusal
     d = proxy.last_decision
     if action.paths and policy.guard.get("snapshots", True) and proxy.snap_root:
-        try:   # files a shell command is about to overwrite or delete, so `holdshort undo` can bring them back
-            saved = G.snapshot(proxy.snap_root, action.tool, {"paths": action.paths}, proxy.agent or "")
+        # Files a shell command is about to overwrite or delete, so `holdshort undo` can bring them back. Taken before
+        # a question goes to the app as well: if the person says yes there, the command runs with no second look here.
+        try:
+            saved = G.snapshot(proxy.snap_root, action.tool, {"paths": action.paths, "command": action.args.get("command")},
+                               proxy.agent or "")
             if saved:
-                proxy.audit("snapshot", action.tool, None, None, {"snapshots": [m["id"] for m in saved],
-                                                                  "paths": [m["path"] for m in saved]})
+                proxy.audit("snapshot", action.tool, None, None, {"snapshots": [m["id"] for m in saved][:50],
+                                                                  "paths": [m["path"] for m in saved][:50]})
         except Exception as e:
             warn(f"couldn't snapshot before {action.tool}: {e!r}")
+    if asked:
+        return "ask", asked[0].reason
     if d is not None and d.action == "ask":
         return "approved", "approved in Holdshort"
     return "pass", (d.reason if d else "")

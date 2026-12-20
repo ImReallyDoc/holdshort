@@ -559,7 +559,8 @@ class Proxy:
         else:
             self.audit("call", tool, "denied", decision.risk, {"approval": aid, "why": status})
             why = {"denied": "the user declined it", "frozen": "AI actions were frozen meanwhile"}.get(
-                status, "no one approved it in time")
+                status, "no one approved it in time (questions like this one are answered on the Holdshort dashboard, "
+                        "which the user opens with `holdshort dashboard`)")
             self.deny_result(msg["id"], f"Blocked by Holdshort: the '{tool}' action needed the user's approval and "
                                         f"{why}. Tell the user; do not retry it another way.")
 

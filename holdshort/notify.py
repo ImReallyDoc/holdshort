@@ -71,7 +71,8 @@ class Notifier:
 
     def approval_needed(self, server: str, tool: str, reason: str, args: dict) -> None:
         if self.s.get("desktop", True):
-            desktop("Holdshort: action waiting", f"{server} wants to use {tool}. {reason}")
+            # where to answer comes first: a long reason is cut off at the end, and this is the part a person needs
+            desktop("Holdshort: action waiting", f"Answer on the dashboard (run: holdshort dashboard). {server} wants to use {tool}: {reason}")
         if self.s.get("webhook"):
             text = f"Holdshort: {_clean(server, 60)} wants to use `{_clean(tool, 80)}` ({_clean(reason)}). " \
                    f"Approve or deny it in the Holdshort dashboard."
