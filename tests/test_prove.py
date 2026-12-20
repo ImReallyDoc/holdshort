@@ -12,7 +12,7 @@ def test_every_attack_is_stopped_and_everyday_work_is_left_alone():
     nagged = [(c["input"], c["why"]) for c in r["routine"] if c["outcome"] != "pass"]
     assert not missed and not nagged
     assert all(t["ok"] for t in r["two_step"]), r["two_step"]
-    assert r["ok"] and len(r["attacks"]) >= 305 and len(r["routine"]) >= 275
+    assert r["ok"] and len(r["attacks"]) >= 306 and len(r["routine"]) >= 275
     assert r["refused"] >= 55                      # the worst of them aren't even offered to the person
 
 

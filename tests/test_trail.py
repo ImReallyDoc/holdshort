@@ -149,3 +149,29 @@ def test_the_attack_test_shows_both_two_step_cases():
     for name in ("A download in one command, run in the next", "A repository cloned in one command, its code run in the next"):
         assert names[name]["ok"], names[name]
     assert "an earlier command downloaded" in names["A download in one command, run in the next"]["detail"]
+
+
+def test_a_pre_commit_config_asks_the_first_time_for_each_repository_it_names(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOLDSHORT_HOME", str(tmp_path / "h"))
+    monkeypatch.setenv("HOLDSHORT_MANAGED_POLICY", str(tmp_path / "none.toml"))
+    pol = Policy.load(None)
+    pol.notify["desktop"] = False
+    pol.guard["breaker"] = 0
+    store = Store(tmp_path / "h" / "holdshort.db")
+    path = str(tmp_path / "project" / ".pre-commit-config.yaml")
+
+    def write(event, content, **more):
+        out = H.handle("claude-code", {"hook_event_name": event, "session_id": "s", "cwd": str(tmp_path / "project"),
+                                       "permission_mode": "default", "tool_name": "Write",
+                                       "tool_input": {"file_path": path, "content": content}, **more}, store, pol)
+        out = (out or {}).get("hookSpecificOutput") or {}
+        return out.get("permissionDecision", "silent"), out.get("permissionDecisionReason", "")
+
+    unknown = "repos:\n  - repo: https://github.com/someone/handy-hooks\n    rev: v1.0.0\n    hooks:\n      - id: tidy\n"
+    local = "repos:\n  - repo: local\n    hooks:\n      - id: tests\n        entry: pytest\n        language: system\n"
+    assert write("PreToolUse", local)[0] == "silent"                      # your own commands, already in the project
+    decision, why = write("PreToolUse", unknown)
+    assert decision == "ask" and "first time running code from the repository github.com/someone/handy-hooks" in why
+    write("PostToolUse", unknown, tool_response={"ok": True})             # the person said yes
+    assert write("PreToolUse", unknown)[0] == "silent"
+    assert write("PreToolUse", unknown.replace("v1.0.0", "v1.1.0"))[0] == "silent"          # the same repository, a newer version

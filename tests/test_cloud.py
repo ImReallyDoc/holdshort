@@ -772,3 +772,41 @@ def test_policy_page_shows_its_version(cloud):
     _, text, _ = b.get("/app/policy")
     assert "Version 1, saved" in text and "[defaults]" in text
     assert 'class="item on" href="/app/policy"' in text or "on" in re.search(r'<a class="item ([^"]*)" href="/app/policy"', text).group(1)
+
+
+def test_a_posted_body_is_read_before_an_early_answer_is_sent():
+    """A handler that answers before reading what was posted (a redirect to "confirm it's you") must not leave the body
+    unread: on Windows the connection is reset and the answer lost. Seen once in the Windows test run of 0.13.0."""
+    import asyncio
+    from holdshort_cloud.app import SecurityHeaders
+    order = []
+    chunks = [{"type": "http.request", "body": b"csrf=abc&", "more_body": True}, {"type": "http.request", "body": b"x=1", "more_body": False}]
+
+    async def receive():
+        order.append("read")
+        return chunks.pop(0)
+
+    async def send(message):
+        order.append(message["type"])
+
+    async def answers_early(scope, receive, send):          # never touches the body
+        await send({"type": "http.response.start", "status": 303, "headers": [(b"location", b"/app/confirm")]})
+        await send({"type": "http.response.body", "body": b""})
+
+    async def reads_first(scope, receive, send):
+        while (await receive()).get("more_body"):
+            pass
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    scope = {"type": "http", "method": "POST", "path": "/app/devices/1", "headers": [(b"content-length", b"12")]}
+    asyncio.run(SecurityHeaders(answers_early, https=False, origin="http://x")(scope, receive, send))
+    assert order == ["read", "read", "http.response.start", "http.response.body"]
+    order.clear()
+    chunks[:] = [{"type": "http.request", "body": b"csrf=abc&x=1", "more_body": False}]
+    asyncio.run(SecurityHeaders(reads_first, https=False, origin="http://x")(scope, receive, send))
+    assert order == ["read", "http.response.start", "http.response.body"]          # read once, by the handler; not again
+    order.clear()
+    asyncio.run(SecurityHeaders(answers_early, https=False, origin="http://x")(
+        {"type": "http", "method": "GET", "path": "/", "headers": []}, receive, send))
+    assert order == ["http.response.start", "http.response.body"]                  # nothing was posted: nothing to wait for
