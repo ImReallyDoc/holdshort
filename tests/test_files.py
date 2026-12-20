@@ -199,3 +199,32 @@ def test_containers_given_the_home_folder(ask):
 ])
 def test_other_languages_and_other_spellings(ask, command, files, stopped):
     assert (ask(command, files)[0] in ("ask", "deny")) is stopped
+
+
+# ---- strict mode: a file is asked about once per version ---------------------------------------------------------------
+def test_strict_mode_asks_about_a_file_once_and_again_when_it_changes(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOLDSHORT_HOME", str(tmp_path / "h"))
+    store, policy = Store(tmp_path / "t.db"), P._policy(Policy.from_toml(""))
+    proj = tmp_path / "proj"
+    proj.mkdir()
+    (proj / "report.py").write_text("print(42)\n")
+    (proj / "package.json").write_text(json.dumps({"scripts": {"test": "vitest run"}}))
+
+    def run(command):
+        action = hooks.describe("claude-code", "Bash", {"command": command}, str(proj))
+        outcome, why = hooks.decide("claude-code", action, "s", True, True, store, policy)
+        if outcome != "deny":
+            hooks.after("claude-code", action, {"stdout": ""}, "s", store, policy)      # a yes, or no question: it ran
+        return outcome, why
+
+    assert run("python3 report.py")[0] == "pass"                  # default mode: nothing to ask
+    store.strict(True)
+    outcome, why = run("python3 report.py")
+    assert outcome == "ask" and "first time running report.py as it reads now" in why
+    assert run("python3 report.py")[0] == "pass"                  # same contents: remembered
+    (proj / "report.py").write_text("print(43)\n")
+    assert run("python3 report.py")[0] == "ask"                   # changed: asked again
+    outcome, why = run("npm test")
+    assert outcome == "ask" and "package.json's 'test' script" in why
+    assert run("npm test")[0] == "pass"
+    assert run("ls -la")[0] == "pass"                             # no file is run, so strict mode has nothing to add
