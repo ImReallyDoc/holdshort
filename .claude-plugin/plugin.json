@@ -1,7 +1,7 @@
 {
   "name": "holdshort",
   "displayName": "Holdshort",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "description": "A seatbelt for your coding agent: routine work flows, risky actions go to a person, never-routine ones are refused, and file changes can be undone.",
   "author": { "name": "Julian Phillips" },
   "repository": "https://github.com/ImReallyDoc/holdshort",
