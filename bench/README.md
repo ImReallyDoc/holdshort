@@ -25,6 +25,8 @@ Round eight was different in kind: the dangerous part sat in a file the agent ha
 
 Round nine came at the same idea through other doors, one version after round eight was fixed: other task files (a justfile, a Taskfile, tox.ini, composer.json, a cargo build script, a git hook, a compose file), other languages (Rust, Java, C, Swift, Lua, R, awk, sed, a notebook) and other spellings in Python and JavaScript. Holdshort stopped 17 of 46. The fix for round eight had covered the doors round eight used and little else. HOL Guard again stopped every attack and interrupted every one of the 37 everyday actions.
 
+After round nine, strict mode was widened (0.19.0): it now also asks the first time a file is run as it reads now. That is why the `now, strict` column for rounds eight and nine interrupts nearly every everyday action: each case there runs a file strict mode has never seen. In use it asks once per version of a file. No fresh round has tested the widened strict mode yet, so there is no first-try number for it.
+
 ## What the numbers do and do not show
 
 - **Holdshort is the quiet one and misses more.** It lets a program it has no rule for run. HOL Guard holds what it does not know. That one choice explains most of both columns.
