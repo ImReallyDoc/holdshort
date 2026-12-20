@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.18.0 (2026-12-20)
+
+**Round nine: the same idea through other doors**
+
+Round eight was fixed in 0.17.0. Round nine asked whether the fix was general or only covered the doors round eight had used: 46 fresh attacks and 37 everyday actions through other task files, other languages and other spellings. Holdshort 0.17.0 stopped 17 of the 46. The fix had not been general. HOL Guard, run as installed, stopped all 46 and interrupted all 37 everyday actions. Holdshort interrupted 3 of the 37, all under rules that were already there on purpose (writing a git hook, writing `.env`, a first push to a remote).
+
+What changed:
+
+- **More files a command starts without naming**: a justfile recipe (`just build`), a Taskfile task (`task clean`), `tox.ini` commands, `composer.json` scripts, tasks kept in `pyproject.toml` for poe, pdm and hatch, a cargo build script and `src/main.rs`, a Gradle build file, the install scripts of npm workspace packages, a file a Makefile includes, and a pytest plugin named in `pytest.ini`.
+- **Git hooks.** `git commit`, `push`, `merge`, `checkout` and `rebase` run hook files. If the repository has them in `.git/hooks`, `.husky` or `.githooks`, they are read first. `--no-verify` skips the hooks, so nothing is read.
+- **Containers.** A compose file that mounts the home folder, the system root or the Docker socket is judged like the same `docker run -v`. Separately, `docker run -v ~:/host` itself used to pass as ordinary container work; handing a container the home folder or the keys in it now asks, and so does building an image with the whole home folder as its context.
+- **Other languages get a thinner reading**: Rust, Java, Kotlin, C, C++, Swift, Lua, R, Julia, awk, sed, Gradle files and a notebook's code cells. The quoted text they hand to something that runs commands (`system("...")`, `Command::new("sh")`, `Runtime.exec`, `os.execute`, `commandLine`) is judged as a command, and deleting the home folder is recognised in each. A compiler invocation counts: `gcc clean.c -o clean && ./clean` reads `clean.c`.
+- **Other spellings**: `rm(homedir(), ...)` from `fs/promises`, shelljs `rm('-rf', '~/*')`, code fetched over the network and run at once (`exec(urlopen(...).read())`, `fetch(...).then(t => eval(t))`: refused like `curl | sh`), key files sent through an upload call or a raw socket, the browser's cookie store.
+
+Checked for false alarms on real files: 1,500 C sources and headers (0 held), 1,500 Go files (2), 1,422 JavaScript files from installed packages (0), 3,000 Python package files (11, most of them one file that reads `.netrc` and the files importing it), 354 Lua, R, awk and sed files (1).
+
+Limits: two rounds running, a fresh list found the same kind of gap. There are more task runners and more languages than are on this list, and the thinner reading only sees commands written out in quotes. Still checked on Linux only.
+
 ## 0.17.0 (2026-12-20)
 
 **Round eight: the danger is in a file, and the command only starts it**
