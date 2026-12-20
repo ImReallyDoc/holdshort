@@ -1,0 +1,49 @@
+# Holdshort Cloud behind Cloudflare Tunnel: no open ports on your server, origin IP hidden,
+# post-quantum encryption from visitors to Cloudflare and from Cloudflare to this server.
+#   1. Cloudflare dashboard > Zero Trust > Networks > Tunnels > Create tunnel; copy its token.
+#   2. Add a public hostname in the tunnel: holdshort.yourcompany.com -> http://holdshort:8000
+#   3. sudo sh setup.sh        (asks for the domain and the token, then starts everything)
+#      or by hand:  TUNNEL_TOKEN=... HOLDSHORT_DOMAIN=holdshort.yourcompany.com docker compose up -d
+# See docs/CLOUDFLARE.md for the recommended Cloudflare security settings.
+services:
+  holdshort:
+    build: ../..
+    restart: unless-stopped
+    environment:
+      HOLDSHORT_PUBLIC_URL: https://${HOLDSHORT_DOMAIN:?set HOLDSHORT_DOMAIN}
+      HOLDSHORT_BEHIND_CLOUDFLARE: "1"     # trust CF-Connecting-IP: safe because this container has no published ports
+      HOLDSHORT_TRUSTED_PROXIES: "*"
+      # Email (required for sign-in codes and alerts): any SMTP provider (Postmark, SES, Mailgun, Google Workspace...)
+      # SMTP_HOST: smtp.postmarkapp.com
+      # SMTP_PORT: "587"
+      # SMTP_USER: ...
+      # SMTP_PASSWORD: ...
+      # SMTP_FROM: "Holdshort <security@yourcompany.com>"
+      # Text-message codes (optional): TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM
+      # HOLDSHORT_HIBP: "1"                  # refuse passwords found in public breaches
+      # HOLDSHORT_LOOSEN_DELAY_HOURS: "24"   # how long policy loosening waits
+      # STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_TEAM / STRIPE_PRICE_BUSINESS for billing
+    # Email, text-message and billing settings go in holdshort.env next to this file (see holdshort.env.example).
+    env_file:
+      - path: holdshort.env
+        required: false
+    volumes:
+      - holdshort-data:/data
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set TUNNEL_TOKEN}
+    networks: [internal]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+volumes:
+  holdshort-data:
+networks:
+  internal:
