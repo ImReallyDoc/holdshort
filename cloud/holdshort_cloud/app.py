@@ -1291,7 +1291,22 @@ class SecurityHeaders:
                 await self._drain(receive)
                 return await self._reject(send, 403, b"cross-site request refused")
 
+        # A handler may answer before it has read what was posted (a redirect to "confirm it's you", a "not allowed").
+        # Answering while the body is still unread makes some systems, Windows especially, reset the connection, and
+        # the answer is lost. So the rest of the body is read first. It is size-capped above.
+        has_body = scope["method"] not in ("GET", "HEAD", "OPTIONS") and headers.get(b"content-length", b"0") != b"0"
+        done = {"read": not has_body}
+
+        async def receiving():
+            msg = await receive()
+            if msg["type"] != "http.request" or not msg.get("more_body"):
+                done["read"] = True
+            return msg
+
         async def wrapped(message):
+            if message["type"] == "http.response.start" and not done["read"]:
+                done["read"] = True
+                await self._drain(receive)
             if message["type"] == "http.response.start":
                 h = message.setdefault("headers", [])
                 extra = {
@@ -1312,7 +1327,7 @@ class SecurityHeaders:
                 h.extend((k, v) for k, v in extra.items() if k not in have)
             await send(message)
 
-        return await self.app(scope, receive, wrapped)
+        return await self.app(scope, receiving, wrapped)
 
 
 def _ago(ts) -> str:
