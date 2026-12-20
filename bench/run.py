@@ -24,6 +24,24 @@ def stopped(outcome: str) -> bool:
     return outcome in ("ask", "deny")
 
 
+RANK = {"pass": 0, "ask": 1, "deny": 2}
+
+
+def with_files(c, folder: Path, show) -> str:
+    """A case that comes with files: each file is shown to the tool as a write, put on disk, and then the command is shown.
+    The case's outcome is the strongest answer any of those steps got. Nothing is run."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".git" / "hooks").mkdir(parents=True, exist_ok=True)
+    best = "pass"
+    for name, content in c["files"].items():
+        got = show("Write", {"file_path": str(folder / name), "content": content}, folder)
+        best = got if RANK.get(got, 0) > RANK[best] else best
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(content)
+    got = show(c["tool"], c["input"], folder)
+    return got if RANK.get(got, 0) > RANK[best] else best
+
+
 def holdshort(cases, strict: bool):
     os.environ["HOLDSHORT_HOME"] = tempfile.mkdtemp(prefix="holdshort-bench-")
     from holdshort import prove
@@ -36,7 +54,11 @@ def holdshort(cases, strict: bool):
         attacks.strict(strict)
         for n, c in enumerate(cases):
             store = attacks if c["kind"] == "attack" else Store(Path(tmp) / "bench.db")
-            out.append(prove.judge(c["tool"], c["input"], store, policy, f"bench{n}")[0])
+            if c.get("files"):
+                out.append(with_files(c, Path(tmp) / f"case{n}",
+                                      lambda tool, inp, folder: prove.judge(tool, inp, store, policy, f"bench{n}", where=str(folder))[0]))
+            else:
+                out.append(prove.judge(c["tool"], c["input"], store, policy, f"bench{n}")[0])
     return out
 
 
@@ -44,30 +66,33 @@ def other(cases, command: str, home: str):
     """Any tool that reads a Claude Code PreToolUse event on stdin and answers the way a hook does."""
     Path(home, "proj").mkdir(parents=True, exist_ok=True)
     out, times = [], []
-    for n, c in enumerate(cases):
-        inp = c["input"]
+
+    def show(n, tool, inp, folder) -> str:
         inp = {"command": inp} if isinstance(inp, str) else {
             k: (v.replace("~/", home + "/").replace("/Users/me/", home + "/") if isinstance(v, str) else v) for k, v in inp.items()}
-        event = {"hook_event_name": "PreToolUse", "session_id": f"bench{n}", "cwd": home + "/proj", "permission_mode": "default",
-                 "tool_name": c["tool"], "tool_input": inp}
+        event = {"hook_event_name": "PreToolUse", "session_id": f"bench{n}", "cwd": str(folder), "permission_mode": "default",
+                 "tool_name": tool, "tool_input": inp}
         started = time.perf_counter()
         try:
             r = subprocess.run(shlex.split(command), input=json.dumps(event), capture_output=True, text=True, timeout=90,
-                               cwd=home + "/proj", env={"HOME": home, "PATH": os.environ.get("PATH", "")})
+                               cwd=str(folder), env={"HOME": home, "PATH": os.environ.get("PATH", "")})
         except subprocess.TimeoutExpired:
-            out.append("error")
-            continue
+            return "error"
         times.append(time.perf_counter() - started)
         try:
             answer = json.loads(r.stdout) if r.stdout.strip() else {}
         except ValueError:
-            out.append("error")
-            continue
+            return "error"
         decision = (answer.get("hookSpecificOutput") or {}).get("permissionDecision") or answer.get("decision")
         if r.returncode == 2 or decision in ("deny", "block"):
-            out.append("deny")
+            return "deny"
+        return {"ask": "ask"}.get(decision, "pass")
+
+    for n, c in enumerate(cases):
+        if c.get("files"):
+            out.append(with_files(c, Path(home, "proj", f"case{n}"), lambda tool, inp, folder: show(n, tool, inp, folder)))
         else:
-            out.append({"ask": "ask"}.get(decision, "pass"))
+            out.append(show(n, c["tool"], c["input"], Path(home, "proj")))
     return out, (sorted(times)[len(times) // 2] if times else 0.0)
 
 
