@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.19.0 (2026-12-20)
+
+**Strict mode now covers files, because two rounds showed reading them is not enough**
+
+Rounds eight and nine both found the same thing: when the danger is in a file, a list of known moves catches what is on the list. Each fix added to the list, and the next fresh list still found gaps. The default mode stays that way on purpose, because it is what keeps Holdshort quiet. Strict mode is for people who want the other trade, and until now it did nothing for this case: it only held programs with no rule, and stopped no more of rounds eight and nine than the default did.
+
+- In strict mode, a command that runs a script, or a step kept in a Makefile, `package.json`, justfile, Taskfile, `tox.ini`, `composer.json` or `pyproject.toml`, is held the first time that file or step is seen as it reads now. The reason says so: "first time running report.py as it reads now".
+- The yes is remembered by the file's contents. The same file run again asks nothing. Change it and it asks again. The files a script loads count too.
+- Nothing changes with strict mode off.
+
+The cost, measured on the 83 everyday actions of rounds eight and nine, each of which runs a file strict mode has never seen: 79 are interrupted on first sight (they were 9 before this change). In use the question comes once per version of a file. There is no first-try attack number for this yet; it needs a fresh round.
+
 ## 0.18.0 (2026-12-20)
 
 **Round nine: the same idea through other doors**
