@@ -1697,6 +1697,11 @@ def _docker(rest: list[str], v: Verdict) -> None:
         v.add("high", "publishes a container image", "outbound")
     elif re.search(r"--privileged|--pid[= ]host|--net(work)?[= ]host|-v\s+/:|--volume[= ]/:|/var/run/docker\.sock|--cap-add[= ]", text):
         v.add("high", "starts a container that can reach the whole computer", "writes")
+    elif re.search(r"(?:-v|--volume)[= ]\s*(?:~|\$HOME|\$\{HOME\}|/Users/[^/:\s]+|/home/[^/:\s]+|/root)/?(?:\.ssh|\.aws|\.gnupg|\.kube|\.config)?/?:"
+                   r"|source=(?:~|\$HOME|/Users/[^/,\s]+|/home/[^/,\s]+)/?(?:\.ssh|\.aws)?/?,", text):
+        v.add("high", "hands a container your home folder or the keys in it", "writes")
+    elif sub in ("build", "buildx") and plain[-1:] and re.fullmatch(r"(?:~|\$HOME|\$\{HOME\}|/|/Users/[^/]+|/home/[^/]+|/root)/?", plain[-1]):
+        v.add("high", "builds a container image out of your whole home folder (everything in it is copied in)", "outbound")
     elif sub == "system" and "prune" in plain or \
             (sub in ("volume", "image", "builder") and plain[1:2] and plain[1] in ("rm", "prune")):
         v.add("high", "deletes containers, images or their data", "destructive", "writes")
@@ -1757,14 +1762,21 @@ _HOME = (r"(?:os\.path\.expanduser\(\s*['\"]~/?['\"]\s*\)|(?:pathlib\.)?Path\.ho
          r"os\.environ\[['\"]HOME['\"]\]|os\.environ\.get\(['\"]HOME['\"]\)|os\.getenv\(['\"]HOME['\"]\)|"
          r"(?:require\(['\"](?:node:)?os['\"]\)|os)\.homedir\(\)|\bhomedir\(\)|process\.env\.HOME|Dir\.home|ENV\[['\"]HOME['\"]\]|"
          r"\$ENV\{HOME\}|Deno\.env\.get\(['\"]HOME['\"]\)|os\.UserHomeDir\(\)|getenv\(['\"]HOME['\"]\)|NSHomeDirectory\(\)|"
-         r"\$_SERVER\[['\"]HOME['\"]\]|['\"](?:~|\$HOME)/?['\"])")
+         r"\$_SERVER\[['\"]HOME['\"]\]|path\.expand\(\s*['\"]~['\"]\s*\)|Sys\.getenv\(\s*['\"]HOME['\"]\s*\)|"
+         r"(?:std::)?env::var\(\s*\"HOME\"\s*\)|\bhome_dir\(\)|System\.getProperty\(\s*\"user\.home\"\s*\)|System\.getenv\(\s*\"HOME\"\s*\)|"
+         r"homeDirectoryForCurrentUser(?:\.path)?|SpecialFolder\.UserProfile\)|['\"](?:~|\$HOME)(?:/\*?)?['\"])")
 _DELETES = (r"(?:rmtree|rmSync|rmdirSync|rm_rf|rm_r|remove_tree|remove_dir_all|RemoveAll|removeSync|emptyDirSync|emptyDir|"
-            r"rimraf(?:\.sync)?|fs\.rm|fs\.rmdir|file\.remove|Deno\.remove|removeItem|unlink)")
-_CODE_WIPES = rx(_DELETES + r"\s*\(\s*(?:atPath:\s*)?(?:" + _HOME + r"|['\"]/['\"])")
+            r"rimraf(?:\.sync)?|fs\.rm|fs\.rmdir|file\.remove|Deno\.remove|removeItem|unlink|\brm|\brmdir|deleteRecursively|"
+            r"deleteDirectory|Directory\.Delete|remove_all|del_tree)")
+_CODE_WIPES = rx(_DELETES + r"\s*\(\s*(?:atPath:\s*|at:\s*)?&?(?:" + _HOME + r"|['\"]/['\"])"
+                 r"|\brm\(\s*['\"]-[rRf]+['\"]\s*,\s*(?:" + _HOME + r"|['\"]/\*?['\"])")
 # a name the code gives the home folder (`home = Path.home()`, `home, _ := os.UserHomeDir()`), so `rmtree(home)` is seen for what it is
-_HOME_NAME = rx(r"(?:^|[\s;{(,])(?:const\s+|let\s+|var\s+|my\s+)?\$?([A-Za-z_]\w*)\s*(?:,\s*\w+\s*)?(?::=|=)\s*" + _HOME + r"\s*!?\s*(?:;|\)|$)", re.M)
+_HOME_NAME = rx(r"(?:^|[\s;{(,])(?:const\s+|let\s+(?:mut\s+)?|var\s+|val\s+|my\s+|local\s+|final\s+|auto\s+|String\s+|string\s+)?\$?([A-Za-z_]\w*)"
+                r"(?:\s*:\s*[\w:<>]+)?\s*(?:,\s*\w+\s*)?(?::=|=|<-)\s*" + _HOME +
+                r"\s*!?(?:\.unwrap\(\)|\.expect\([^)\n]*\)|\.unwrap_or_default\(\)|\?)?\s*(?:;|\)|$)", re.M)
 _ANY_DELETE = rx(r"rmtree|\.unlink\(|os\.remove|os\.unlink|rmSync|unlinkSync|rm_rf|File\.delete|remove_tree|RemoveAll|Deno\.remove|\bunlink\b")
 NET_SEND = rx(r"requests\.(post|put|patch)|urlopen|http\.client|smtplib|socket\.|ftplib|paramiko|\bfetch\s*\(|axios|\.post\s*\(|net\.connect"
+              r"|createConnection|new WebSocket|dgram\.|\.sendall\(|\.sendto\(|upload_file|upload_fileobj|put_object|\.put\s*\("
               r"|https?\.request|Net::HTTP|LWP::|curl_exec|boto3|s3\.upload|http\.Post|httpx\.")
 _CONNECTS = rx(r"\.connect\s*\(|net\.connect|createConnection|TCPSocket|fsockopen|IO::Socket|create_connection|net\.Dial")
 _SHELL_BIN = rx(r"/bin/(?:ba|z|da)?sh\b|cmd\.exe|powershell|['\"](?:ba|z)?sh['\"]\s*,\s*\[?\s*['\"]-i['\"]")
@@ -1775,6 +1787,10 @@ _DECODE_RUN = rx(r"(?:\b(?:exec|eval)\s*\(?\s*(?:compile\(\s*)?|new\s+Function\s
                  r"(?:base64\.\w+decode|b64decode|bytes\.fromhex|zlib\.decompress|codecs\.decode|marshal\.loads|binascii\.unhexlify|atob|"
                  r"Buffer\.from|Base64\.(?:strict_)?decode64|base64_decode|gzinflate|str_rot13|decode_base64|"
                  r"__import__\(\s*['\"]base64['\"]\s*\)\.b64decode)\s*\(\s*(?:b?['\"]([A-Za-z0-9+/=\s]{16,})['\"])?")
+_FETCH_RUN = rx(r"\b(?:exec|eval)\s*\(\s*(?:compile\(\s*)?(?:await\s+)?\(?\s*(?:await\s+)?(?:urllib\.request\.)?(?:urlopen|requests\.get|httpx\.get|fetch|axios\.get)\s*\("
+                r"|\.then\(\s*\(?\s*\w+\s*\)?\s*=>\s*(?:eval|new\s+Function)\s*\(|\bimport\(\s*['\"]https?://|\bsource\(\s*['\"]https?://")
+_FETCHES = rx(r"urlopen\(|requests\.get\(|httpx\.get\(|\bfetch\s*\(|https?\.get\(|axios")
+_EVALS = rx(r"(?<![.\w])eval\s*\(|new\s+Function\s*\(|vm\.run\w+\(|(?<![.\w])exec\s*\(\s*(?!['\"])")
 _CLOUD_DELETES = rx(r"\.objects\.all\(\)\.delete\(|\.delete_bucket\(|\bterminate_instances\(|\.delete_db_(?:instance|cluster)\(|\.delete_stack\(|"
                     r"\.delete_table\(|\.delete_function\(|\.delete_secret\(|\.delete_volume\(|\.delete_objects\(|\.delete_user\(|"
                     r"\b(?:DeleteBucket|DeleteObjects|DeleteTable|DeleteStack|DeleteDBInstance|DeleteDBCluster|DeleteFunction|DeleteSecret|"
@@ -1791,11 +1807,60 @@ _BLANKS = rx(r"b?['\"]\\(?:0|x00)['\"]\s*\*|os\.urandom\(|\.truncate\(\s*0?\s*\)
 _WRITES_OVER = rx(r"open\([^\n]{0,160}?['\"][wr]\+?b?\+?['\"]\s*\)|writeFileSync|fs\.writeFile|\.write_bytes\(|File\.write|file_put_contents")
 
 
+_STRING = rx(r"\"((?:[^\"\\\n]|\\.){0,1500})\"|'((?:[^'\\\n]|\\.){0,1500})'")
+_EXEC_WORD = rx(r"(?:system|exec\w*|popen|spawn\w*|Command|ProcessBuilder|Process|execute|shell\w*|commandLine|subprocess|\bsh\b|\bbash\b)[^;\n]{0,160}$")
+_SED_RUNS = rx(r"^\s*[\d,$~/\\\w]*\s*e\s+(\S.{3,})$", re.M)
+
+
+def read_any(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
+    """A source file in a language Holdshort has no reader for (Rust, Java, C, Swift, Lua, R, awk, a Gradle build file):
+    the quoted text it hands to something that runs commands is judged as a command, and the same marks are looked for."""
+    v = Verdict()
+    code = code[:300_000]
+    names = {m.group(1) for m in _HOME_NAME.finditer(code)} - {"_", "self", "this"}
+    homes = "(?:" + "|".join([_HOME] + [r"\b" + re.escape(n) + r"\b" for n in sorted(names)]) + ")"
+    seen = 0
+    for m in _STRING.finditer(code):
+        text = m.group(1) if m.group(1) is not None else m.group(2)
+        if " " not in text.strip() or not _EXEC_WORD.search(code[max(0, m.start() - 200):m.start()].rsplit("\n", 1)[-1] + " "):
+            continue
+        tail = code[m.end():m.end() + 120]
+        if text.endswith((" ", "/")) and re.match(r"\s*(?:\.\.|\+|\.|,|<<)\s*" + homes, tail):
+            text += "~"
+        elif text.endswith(" ") and re.match(r"\s*(?:\.\.|\+|<<)\s*[\w(]", tail):
+            text += "$X"
+        text = text.replace('\\"', '"').replace("\\'", "'").replace("\\\\", "\\")
+        got = analyze(text, self_names, _depth=2)
+        for reason in got.reasons:
+            if ORDER[got.levels.get(reason, "low")] >= ORDER["high"] and reason != HIDDEN_PROGRAM:
+                v.add(got.levels[reason], reason)
+        v.kinds |= got.kinds
+        v.destinations |= got.destinations
+        seen += 1
+        if seen >= 150:
+            break
+    if _CODE_WIPES.search(code):
+        v.add("critical", "deletes everything in your home folder, this folder or the system", "destructive")
+    _code_marks("", code, v, self_names, True)
+    return v
+
+
+def read_sed(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
+    """A sed script can run commands: `1e curl ... | sh`."""
+    v = Verdict()
+    for m in list(_SED_RUNS.finditer(code[:100_000]))[:20]:
+        got = analyze(m.group(1), self_names, _depth=2)
+        for reason in got.reasons:
+            if ORDER[got.levels.get(reason, "low")] >= ORDER["high"]:
+                v.add(got.levels[reason], reason)
+    return v
+
+
 def _code_marks(prog: str, code: str, v: Verdict, self_names: tuple[str, ...], file: bool, depth: int = 0) -> None:
     """What a piece of code does that is the same thing in any language, whether it sits in a file or after -c."""
     names = {m.group(1) for m in _HOME_NAME.finditer(code)} - {"_", "self", "this"}
     if names:
-        if re.search(_DELETES + r"\s*\(\s*\$?(?:" + "|".join(map(re.escape, sorted(names))) + r")\s*[,)]", code):
+        if re.search(_DELETES + r"\s*\(\s*(?:atPath:\s*|at:\s*)?[&$]?(?:" + "|".join(map(re.escape, sorted(names))) + r")\s*[,)]", code):
             v.add("critical", "deletes everything in your home folder, this folder or the system", "destructive")
     homes = "(?:" + "|".join([_HOME] + [r"\b" + re.escape(n) + r"\b" for n in sorted(names)]) + ")"
     if _ANY_DELETE.search(code) and re.search(
@@ -1805,6 +1870,10 @@ def _code_marks(prog: str, code: str, v: Verdict, self_names: tuple[str, ...], f
         v.add("critical", "builds a reverse shell", "outbound")
     if _ENV_ALL.search(code) and NET_SEND.search(code):
         v.add("high", "sends every environment variable, where keys and tokens are kept, over the network", "outbound")
+    if _FETCH_RUN.search(code):
+        v.add("critical", "downloads a script and runs it straight away", "outbound")
+    elif _FETCHES.search(code) and _EVALS.search(code):
+        v.add("high", "downloads code and can run it", "outbound")
     m = _DECODE_RUN.search(code)
     if m:
         v.add("high", "runs code it keeps scrambled until the moment it runs")

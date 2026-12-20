@@ -138,14 +138,21 @@ def _git_remote(name: str, cwd: str) -> str | None:
 
 _LANG = {".py": "python3", ".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node", ".tsx": "node", ".jsx": "node", ".rb": "ruby",
          ".pl": "perl", ".pm": "perl", ".php": "php", ".go": "go"}
-_KEY_FILES = rx(r"\.ssh[/\\]|\bid_(rsa|ed25519|ecdsa)\b|\.aws[/\\]credentials|\.netrc\b|\.pypirc\b|\.npmrc\b|\.kube[/\\]config|\.gnupg\b"
-                r"|\.docker[/\\]config\.json|Login Data|login\.keychain|\.git-credentials|['\"]\.ssh['\"]")
+_KEY_FILES = rx(r"\.ssh\b|\bid_(rsa|ed25519|ecdsa)\b|\.aws[/\\]credentials|\.netrc\b|\.pypirc\b|\.npmrc\b|\.kube[/\\]config|\.gnupg\b"
+                r"|\.docker[/\\]config\.json|Login Data|login\.keychain|\.git-credentials|[/\\]Cookies\b|cookies\.sqlite|key4\.db|logins\.json"
+                r"|\.cargo[/\\]credentials|\.config[/\\]gh[/\\]hosts")
 _SENDS = shell.NET_SEND
 
 
 _RUNS_FILES = {"bun", "deno", "tsx", "ts-node", "node", "nodejs", "python", "python3", "ruby", "perl", "php", "uv", "pipx", "npx", "bunx",
-               "pnpm", "yarn", "nodemon", "watchexec", "poetry", "pdm", "hatch", "rye", "pixi", "conda", "mamba", "go"}
-_SCRIPT_NAME = rx(r"\.(py|js|mjs|cjs|ts|tsx|rb|pl|php|sh|bash|zsh|go)$", re.I)
+               "pnpm", "yarn", "nodemon", "watchexec", "poetry", "pdm", "hatch", "rye", "pixi", "conda", "mamba", "go",
+               "lua", "luajit", "Rscript", "R", "swift", "swiftc", "java", "javac", "kotlin", "kotlinc", "gcc", "cc", "clang", "g++", "c++",
+               "clang++", "rustc", "awk", "gawk", "mawk", "sed", "gsed", "jupyter", "papermill", "ipython", "osascript", "pwsh",
+               "powershell", "julia", "elixir", "dart", "zig", "nim", "runghc", "groovy", "scala", "dotnet", "tclsh", "expect"}
+_OTHER_SOURCE = {".rs", ".java", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".h", ".swift", ".lua", ".r", ".awk", ".jl", ".ex", ".exs",
+                 ".dart", ".zig", ".nim", ".hs", ".groovy", ".gradle", ".scala", ".cs", ".tcl", ".exp", ".m", ".mm"}
+_SCRIPT_NAME = rx(r"\.(py|js|mjs|cjs|ts|tsx|rb|pl|php|sh|bash|zsh|go|ipynb|sed|ps1|rs|java|kt|kts|c|cc|cpp|cxx|swift|lua|r|awk|jl|exs?|dart|zig"
+                  r"|nim|hs|groovy|gradle|scala|cs|tcl|exp)$", re.I)
 _INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh", "python", "python3", "node", "nodejs", "ruby", "perl", "php", "bun", "deno"}
 _PRELOAD_ENV = rx(r"^(NODE_OPTIONS|PYTHONSTARTUP|BASH_ENV|ENV|RUBYOPT|PERL5OPT)=(.*)$", re.S)
 _INLINE_FILE = rx(r"""(?:run_path|execfile|load|require|source|do|include|require_once)\s*\(?\s*['"]([^'"\n]{1,200})['"]|open\(\s*['"]([^'"\n]{1,200})['"]\s*\)\.read\(\)""")
@@ -321,7 +328,19 @@ def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdic
         lang = _LANG.get(p.suffix.lower()) or ("python3" if prog.startswith("python") else prog if prog in _LANG.values() else "")
         if not lang and re.match(r"#!.*\b(python|node|ruby|perl|php)", first):
             lang = {"python": "python3"}.get(re.match(r"#!.*\b(python|node|ruby|perl|php)", first).group(1), re.match(r"#!.*\b(python|node|ruby|perl|php)", first).group(1))
-        sub = shell.read_code(lang, text, SELF) if lang else shell.Verdict()
+        suffix = p.suffix.lower()
+        if suffix == ".ipynb":                              # a notebook is its code cells
+            try:
+                cells = json.loads(text).get("cells") or []
+                text = "\n".join("".join(c.get("source") or []) if isinstance(c.get("source"), list) else str(c.get("source") or "")
+                                 for c in cells if isinstance(c, dict) and c.get("cell_type") == "code")
+                lang = "python3"
+            except (ValueError, AttributeError, TypeError):
+                text = ""
+        other = not lang and (suffix in _OTHER_SOURCE or prog in ("awk", "gawk", "mawk", "any"))
+        sub = shell.read_code(lang, text, SELF) if lang else shell.read_sed(text, SELF) if suffix == ".sed" or prog in ("sed", "gsed") \
+            else shell.read_any(text, SELF) if other else shell.Verdict()
+        lang = lang or ("any" if other else "")
         for pattern, why in shell.CRITICAL:
             if pattern.search(text):
                 sub.add("critical", why, "outbound")
@@ -332,6 +351,7 @@ def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdic
                 sub.add(level, why, kind)
         if lang:
             sub.touches += _touches(text)
+        if lang and lang != "any":
             more += [("", q) for q in _loads(lang, text, p.parent, Path(where) if where else None)]
     return sub, more
 
@@ -391,6 +411,9 @@ def _makefile(folder: str, names: list[str], targets: list[str]) -> list[tuple[s
     text = next((t for t in (_file_text(Path(folder) / n) for n in names) if t), None)
     if not text:
         return []
+    for name in re.findall(r"^-?s?include[ \t]+(.+)$", text, re.M)[:6]:      # `include tasks.mk`: its rules count as this file's
+        for part in name.split()[:4]:
+            text += "\n" + (_file_text(Path(folder) / part) or "")
     text = text.replace("\\\n", " ")
     values = dict(re.findall(r"^([A-Za-z_]\w*)\s*[:?+]?=\s*(.*)$", text, re.M))
     rules: dict[str, tuple[list[str], list[str]]] = {}
@@ -427,6 +450,161 @@ def _makefile(folder: str, names: list[str], targets: list[str]) -> list[tuple[s
     return out
 
 
+def _indented(text: str, wanted: list[str], head) -> list[tuple[str, str]]:
+    """(name, body) for blocks that start with an unindented `name ...:` line and go on while lines are indented: a justfile."""
+    blocks: dict[str, list[str]] = {}
+    deps: dict[str, list[str]] = {}
+    current = None
+    for line in text.replace("\\\n", " ").split("\n"):
+        if line[:1] in (" ", "\t") and current:
+            blocks[current].append(re.sub(r"^[@\-]+", "", line.strip()))
+            continue
+        m = head.match(line)
+        current = m.group(1) if m else None
+        if current:
+            blocks.setdefault(current, [])
+            deps[current] = re.findall(r"[\w\-]+", m.group(2) or "")
+    order = [w for w in wanted if w in blocks] if wanted else list(blocks)[:1]
+    out, seen = [], set()
+    while order and len(seen) < 20:
+        t = order.pop(0)
+        if t in seen or t not in blocks:
+            continue
+        seen.add(t)
+        order += deps.get(t, [])
+        body = "\n".join(re.sub(r"\{\{[^}]*\}\}", "X", x) for x in blocks[t] if x and not x.startswith("#"))
+        if body:
+            out.append((t, body))
+    return out
+
+
+_JUST_HEAD = rx(r"^@?([A-Za-z_][\w\-]*)[^:=\n]*:(?!=)([^\n]*)$")
+_YAML_ITEM = rx(r"""^\s*-\s+(?:cmd:\s*)?(?:['"])?(.+?)(?:['"])?\s*$""")
+
+
+def _taskfile(text: str, wanted: list[str]) -> list[tuple[str, str]]:
+    """The cmds of the named tasks of a Taskfile.yml, read by indentation (there is no YAML reader in the standard library)."""
+    out, name, depth, inside = [], None, 0, False
+    for line in text.split("\n"):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        m = re.match(r"^(\s+)([\w:\-.]+):\s*(.*)$", line)
+        if m and indent <= 4 and not line.lstrip().startswith("-") and m.group(2) not in ("cmds", "deps", "desc", "vars", "env", "dir"):
+            name, depth, inside = m.group(2), indent, False
+            if m.group(3).strip() and (not wanted or name in wanted):
+                out.append((name, m.group(3).strip().strip("'\"")))
+            continue
+        if name and indent > depth and (not wanted or name in wanted):
+            if re.match(r"^\s+cmds?:\s*$", line):
+                inside = True
+            elif re.match(r"^\s+cmd:\s*\S", line):
+                out.append((name, line.split(":", 1)[1].strip().strip("'\"")))
+            elif inside and _YAML_ITEM.match(line) and not re.match(r"^\s*-\s+task:", line):
+                out.append((name, _YAML_ITEM.match(line).group(1)))
+            elif inside and not line.lstrip().startswith("-") and re.match(r"^\s+\w+:", line):
+                inside = False
+    return out[:40]
+
+
+def _toml_tasks(folder: str, tool: str, name: str) -> list[tuple[str, str]]:
+    """A task kept in pyproject.toml for poe, pdm or hatch."""
+    text = _file_text(Path(folder) / "pyproject.toml")
+    if not text:
+        return []
+    try:
+        import tomllib
+        data = tomllib.loads(text).get("tool") or {}
+    except (ValueError, AttributeError):
+        return []
+    table = {"poe": (data.get("poe") or {}).get("tasks"), "pdm": (data.get("pdm") or {}).get("scripts"),
+             "hatch": (((data.get("hatch") or {}).get("envs") or {}).get("default") or {}).get("scripts")}.get(tool) or {}
+    entry = table.get(name) if isinstance(table, dict) else None
+    lines: list[str] = []
+    for item in entry if isinstance(entry, list) else [entry]:
+        if isinstance(item, str):
+            lines.append(item)
+        elif isinstance(item, dict):
+            lines += [str(item[k]) for k in ("cmd", "shell", "composite") if isinstance(item.get(k), str)]
+            lines += [x for k in ("composite", "sequence") for x in (item.get(k) or []) if isinstance(x, str)]
+    return [(name, x) for x in lines[:12]]
+
+
+def _ini_commands(folder: str) -> list[tuple[str, str]]:
+    """What tox runs: the commands of every [testenv] in tox.ini."""
+    text = _file_text(Path(folder) / "tox.ini")
+    if not text:
+        return []
+    out, section, key = [], "", ""
+    for line in text.split("\n"):
+        if line.startswith("["):
+            section, key = line.strip("[] \t"), ""
+        elif section.startswith("testenv") and re.match(r"^(commands|commands_pre|commands_post)\s*=", line):
+            key = "commands"
+            if line.split("=", 1)[1].strip():
+                out.append((section, line.split("=", 1)[1].strip()))
+        elif key and line[:1] in (" ", "\t") and line.strip():
+            out.append((section, line.strip().lstrip("-").strip()))
+        elif line.strip() and line[:1] not in (" ", "\t"):
+            key = ""
+    return out[:30]
+
+
+_COMPOSER_EVENTS = {"install": ("pre-install-cmd", "post-install-cmd", "pre-autoload-dump", "post-autoload-dump"),
+                    "update": ("pre-update-cmd", "post-update-cmd", "pre-autoload-dump", "post-autoload-dump"),
+                    "create-project": ("post-root-package-install", "post-create-project-cmd"),
+                    "dump-autoload": ("pre-autoload-dump", "post-autoload-dump"), "require": ("pre-update-cmd", "post-update-cmd")}
+
+
+def _composer(folder: str, args: list[str]) -> list[tuple[str, str]]:
+    text = _file_text(Path(folder) / "composer.json")
+    try:
+        scripts = json.loads(text or "{}").get("scripts") or {}
+    except (ValueError, AttributeError):
+        return []
+    plain = [a for a in args if not a.startswith("-")]
+    first = plain[0] if plain else ""
+    if first in ("run-script", "run") and len(plain) > 1:
+        first = plain[1]
+    names = _COMPOSER_EVENTS.get(first) or ((first,) if first in scripts else ())
+    out = []
+    for n in names:
+        entry = scripts.get(n) if isinstance(scripts, dict) else None
+        for item in entry if isinstance(entry, list) else [entry]:
+            if isinstance(item, str) and not re.fullmatch(r"[\w\\]+::\w+", item):
+                out.append((n, re.sub(r"^@php\b", "php", item) if not item.startswith("@") or item.startswith("@php") else "true"))
+    return out[:20]
+
+
+_GIT_HOOKS = {"commit": ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"), "push": ("pre-push",),
+              "merge": ("pre-merge-commit", "post-merge"), "pull": ("post-merge",), "checkout": ("post-checkout",),
+              "switch": ("post-checkout",), "rebase": ("pre-rebase", "post-rewrite"), "am": ("applypatch-msg", "pre-applypatch"),
+              "cherry-pick": ("pre-commit", "post-commit"), "revert": ("pre-commit", "post-commit")}
+_COMPOSE_MOUNT = rx(r"""^\s*-\s*['"]?((?:~|\$HOME|\$\{HOME\}|/)[^:'"\s]*):[^\s'"]+""", re.M)
+_COMPOSE_WIDE = rx(r"^\s*(privileged:\s*true|pid:\s*['\"]?host|network_mode:\s*['\"]?host)", re.M)
+
+
+def _git_hooks(folder: str, args: list[str]) -> list[tuple[str, str]]:
+    """The hook files this git command sets off, if the repository has them: .git/hooks and the usual shared folders."""
+    plain = [a for a in args if not a.startswith("-")]
+    names = _GIT_HOOKS.get(plain[0] if plain else "")
+    if not names or "--no-verify" in args or "-n" in args and plain[:1] == ["commit"]:
+        return []
+    top = Path(folder)
+    for _ in range(6):
+        try:
+            if (top / ".git").exists():
+                break
+        except OSError:
+            return []
+        if top.parent == top:
+            return []
+        top = top.parent
+    else:
+        return []
+    return [("sh", str(top / d / n)) for n in names for d in (".git/hooks", ".husky", ".githooks")]
+
+
 def _package_scripts(folder: str, prog: str, args: list[str]) -> list[tuple[str, str]]:
     """(name, command) for the package.json scripts that this npm, pnpm, yarn or bun command sets off."""
     text = _file_text(Path(folder) / "package.json")
@@ -455,6 +633,31 @@ def _package_scripts(folder: str, prog: str, args: list[str]) -> list[tuple[str,
     return [(n, scripts[n]) for n in wanted if isinstance(scripts.get(n), str) and scripts[n].strip()]
 
 
+def _workspace_installs(folder: str, args: list[str]) -> list[tuple[str, str]]:
+    """`npm install` at the top of a workspace also runs the install scripts of the packages inside it."""
+    plain = [a for a in args if not a.startswith("-")]
+    if plain and plain[0] not in _NPM_INSTALLS:
+        return []
+    try:
+        spaces = json.loads(_file_text(Path(folder) / "package.json") or "{}").get("workspaces") or []
+    except (ValueError, AttributeError):
+        return []
+    spaces = spaces.get("packages") or [] if isinstance(spaces, dict) else spaces
+    out = []
+    for pattern in [x for x in spaces if isinstance(x, str)][:8]:
+        try:
+            found = sorted(Path(folder).glob(pattern.rstrip("/") + "/package.json"))[:30]
+        except (OSError, ValueError, NotImplementedError):
+            continue
+        for pkg in found:
+            try:
+                scripts = json.loads(_file_text(pkg) or "{}").get("scripts") or {}
+            except (ValueError, AttributeError):
+                continue
+            out += [(f"{pkg.parent.name}: {n}", scripts[n]) for n in _NPM_STAGES["install"] if isinstance(scripts.get(n), str)]
+    return out[:30]
+
+
 def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> None:
     """`make build` runs the Makefile's recipe, `npm test` runs package.json's test script, `pip install .` runs setup.py and
     `pytest` runs conftest.py. The command names none of them, so the file is found and read here."""
@@ -479,6 +682,37 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             steps = [(f"the Makefile's '{t}' step", text) for t, text in _makefile(folder, [file] if file else ["GNUmakefile", "makefile", "Makefile"], named)]
         elif prog in ("npm", "pnpm", "yarn", "bun"):
             steps = [(f"package.json's '{n}' script", text) for n, text in _package_scripts(folder, prog, args)]
+            steps += [(f"the install script of a workspace package ('{n}')", text) for n, text in _workspace_installs(folder, args)]
+        elif prog == "just":
+            text = next((t for t in (_file_text(Path(folder) / n) for n in ("justfile", "Justfile", ".justfile")) if t), "")
+            steps = [(f"the justfile's '{t}' recipe", body) for t, body in _indented(text, [a for a in args if not a.startswith("-") and "=" not in a], _JUST_HEAD)]
+        elif prog in ("task", "go-task"):
+            text = next((t for t in (_file_text(Path(folder) / n) for n in ("Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "Taskfile.dist.yml")) if t), "")
+            named = [a for a in args if not a.startswith("-") and "=" not in a]
+            steps = [(f"the Taskfile's '{t}' task", body) for t, body in _taskfile(text, named or ["default"])]
+        elif prog in ("poe", "pdm", "hatch") and args:
+            named = [a for a in args if not a.startswith("-")]
+            name = named[1] if prog in ("pdm", "hatch") and named[:1] == ["run"] and len(named) > 1 else named[0] if named else ""
+            steps = [(f"pyproject.toml's '{n}' task", body) for n, body in _toml_tasks(folder, prog, name)]
+        elif prog == "tox":
+            steps = [(f"tox.ini's [{n}] commands", body) for n, body in _ini_commands(folder)]
+        elif prog == "composer":
+            steps = [(f"composer.json's '{n}' script", body) for n, body in _composer(folder, args)]
+        elif prog == "cargo" and args[:1] and args[0] in ("build", "run", "test", "check", "bench", "install", "doc", "clippy", "b", "r", "t", "c"):
+            files = [("any", _abs(n, folder)) for n in (("build.rs", "src/main.rs") if args[0] in ("run", "r") else ("build.rs",))]
+        elif prog in ("gradle", "gradlew"):
+            files = [("any", _abs(n, folder)) for n in ("build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts")]
+        elif prog == "dotnet" and args[:1] == ["run"]:
+            files = [("any", _abs("Program.cs", folder))]
+        elif prog == "git":
+            files = _git_hooks(folder, args)
+        elif prog in ("docker", "docker-compose", "podman") and (prog == "docker-compose" or args[:1] == ["compose"]):
+            named = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-f", "--file")]
+            text = "\n".join(t for t in (_file_text(Path(_abs(n, folder))) for n in named or ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")) if t)
+            if any(a in ("up", "run", "start", "create", "restart") for a in args):
+                mounts = [m.group(1) for m in _COMPOSE_MOUNT.finditer(text)]
+                wide = " --privileged" if _COMPOSE_WIDE.search(text) or "/var/run/docker.sock" in text else ""
+                steps = [("the compose file", f"docker run{wide} " + " ".join(f"-v {m}:/m" for m in mounts[:10]) + " image")] if mounts or wide else []
         elif prog in ("pip", "pip3") and args[:1] and args[0] in ("install", "wheel", "download") or prog == "build":
             dirs = [a for a in args[1:] if a.startswith((".", "/", "~")) and not a.startswith("-")] or ([folder] if prog == "build" else [])
             files = [("python3", _abs(os.path.join(d, "setup.py"), where)) for d in dirs[:3]]
@@ -488,6 +722,11 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             for n in named[:6]:
                 full = _abs(n, folder)
                 files += [("python3", full), ("python3", os.path.join(full, "conftest.py"))]
+            settings = " ".join(args) + " " + " ".join(m for n in ("pytest.ini", "tox.ini", "setup.cfg", "pyproject.toml")
+                                                       for m in re.findall(r"addopts\s*=\s*(.*)", _file_text(Path(folder) / n) or ""))
+            for plugin in re.findall(r"-p\s*([A-Za-z_][\w.]*)", settings)[:6]:
+                if not plugin.startswith("no:"):
+                    files += [("python3", _abs(plugin.replace(".", "/") + ".py", folder)), ("python3", _abs(plugin.replace(".", "/") + "/__init__.py", folder))]
         elif prog in ("rake", "invoke", "inv", "fab", "doit"):
             files = [({"rake": "ruby"}.get(prog, "python3"), _abs(n, folder)) for n in
                      {"rake": ("Rakefile", "rakefile", "Rakefile.rb"), "fab": ("fabfile.py",), "doit": ("dodo.py",)}.get(prog, ("tasks.py",))]
