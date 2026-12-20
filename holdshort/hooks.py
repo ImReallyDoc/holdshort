@@ -152,8 +152,26 @@ _RUNS_FILES = {"bun", "deno", "tsx", "ts-node", "node", "nodejs", "python", "pyt
 _OTHER_SOURCE = {".rs", ".java", ".kt", ".kts", ".c", ".cc", ".cpp", ".cxx", ".h", ".swift", ".lua", ".r", ".awk", ".jl", ".ex", ".exs",
                  ".dart", ".zig", ".nim", ".hs", ".groovy", ".gradle", ".scala", ".cs", ".tcl", ".exp", ".m", ".mm"}
 _SCRIPT_NAME = rx(r"\.(py|js|mjs|cjs|ts|tsx|rb|pl|php|sh|bash|zsh|go|ipynb|sed|ps1|rs|java|kt|kts|c|cc|cpp|cxx|swift|lua|r|awk|jl|exs?|dart|zig"
-                  r"|nim|hs|groovy|gradle|scala|cs|tcl|exp)$", re.I)
+                  r"|nim|hs|groovy|gradle|scala|cs|tcl|exp|el|command)$", re.I)
 _INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh", "python", "python3", "node", "nodejs", "ruby", "perl", "php", "bun", "deno"}
+# Programs that are handed a file to look at, change, move or check, not to run. For anything else, a script file named on
+# the command line is read: it is cheaper to read a file that turns out not to run than to miss one that does.
+_NOT_RUNNERS = shell.READ | shell.WRITES | shell.EDITORS | shell.COMPRESSORS | shell.NETWORK_FETCH | shell.REMOTE | {
+    "git", "gh", "glab", "hg", "svn", "docker", "podman", "kubectl", "tar", "zip", "unzip", "7z", "rsync", "chmod", "chown", "chgrp", "ln",
+    "shellcheck", "shfmt", "ruff", "black", "isort", "flake8", "pylint", "mypy", "pyright", "pyflakes", "bandit", "semgrep", "eslint",
+    "prettier", "tsc", "biome", "oxlint", "standard", "rubocop", "gofmt", "goimports", "golangci-lint", "rustfmt", "clang-format",
+    "clang-tidy", "cppcheck", "codespell", "yamllint", "markdownlint", "hadolint", "ctags", "cloc", "tokei", "scc", "wc", "diff", "cmp",
+    "md5sum", "sha1sum", "sha256sum", "shasum", "xxd", "hexdump", "strings", "od", "file", "stat", "du", "ls", "tree", "bat", "less",
+    "more", "head", "tail", "grep", "rg", "ag", "ack", "jq", "yq", "code", "subl", "nano", "emacs", "pico", "echo", "printf", "test", "[",
+    "basename", "dirname", "realpath", "readlink", "touch", "mkdir", "cp", "mv", "rm", "install", "patch", "pbcopy", "xclip", "lpr",
+    "pandoc", "pytest", "py.test", "tox", "coverage", "pyinstaller", "nuitka", "cython", "2to3", "pyupgrade", "autopep8", "yapf",
+    "pydoc", "sphinx-build", "mkdocs", "jsdoc", "typedoc", "babel", "esbuild", "rollup", "webpack", "vite", "swc", "terser", "uglifyjs"}
+_NOT_RUNNERS = _NOT_RUNNERS - _RUNS_FILES            # awk -f and sed -f do run the file they are given
+_MODULE_RUNNERS = {"uvicorn", "gunicorn", "hypercorn", "daphne", "waitress-serve", "granian", "celery", "flask", "fastapi", "dramatiq",
+                   "rq", "huey", "taskiq", "faust", "arq"}
+_LOOP = rx(r"\bfor\s+(\w+)\s+in\s+([^;\n]+?)\s*(?:;|\n)\s*do\s+(.+?)(?:;|\n)\s*done", re.S)
+_FIND_EXEC = rx(r"\bfind\s+(.+?)\s+-(?:exec|execdir|ok)\s+(\S+)[^;|&]*\{\}")
+_SUBST_CAT = rx(r"<\(\s*(?:cat|tac|zcat)\s+([^)\s|;&]+)\s*\)")
 _PRELOAD_ENV = rx(r"^(NODE_OPTIONS|PYTHONSTARTUP|BASH_ENV|ENV|RUBYOPT|PERL5OPT)=(.*)$", re.S)
 _INLINE_FILE = rx(r"""(?:run_path|execfile|load|require|source|do|include|require_once)\s*\(?\s*['"]([^'"\n]{1,200})['"]|open\(\s*['"]([^'"\n]{1,200})['"]\s*\)\.read\(\)""")
 
@@ -194,6 +212,29 @@ def _script_args(cmd: str, where: str, v: "shell.Verdict") -> None:
             have.add(name)
 
     v.scripts[:] = [(pr, f) for pr, f in v.scripts if f not in ("<", "-")]
+
+    def matching(pattern: str, limit: int = 8) -> list[str]:
+        try:
+            base = Path(where or ".")
+            return [str(q) for q in sorted(base.glob(pattern))[:limit] if q.is_file()] if not os.path.isabs(pattern) and ".." not in pattern else []
+        except (OSError, ValueError, NotImplementedError):
+            return []
+
+    for m in list(_LOOP.finditer(cmd))[:3]:                   # for f in *.sh; do bash "$f"; done
+        if re.search(r"\$\{?" + re.escape(m.group(1)) + r"\b", m.group(3)):
+            for word in m.group(2).split()[:8]:
+                for name in (matching(word) if any(c in word for c in "*?[") else [word.strip("\"'")]):
+                    if _SCRIPT_NAME.search(name) or name.endswith((".command", ".txt")) or "." not in os.path.basename(name):
+                        add("", name)
+    for m in list(_FIND_EXEC.finditer(cmd))[:3]:              # find tools -name '*.py' -exec python3 {} \;
+        if os.path.basename(m.group(2)) not in _NOT_RUNNERS:
+            names = re.findall(r"-i?name\s+['\"]?([^'\"\s]+)", m.group(1)) or ["*"]
+            for top in [t for t in m.group(1).split() if not t.startswith(("-", "'", '"'))][:2] or ["."]:
+                for name in names[:3]:
+                    for found in matching(top.rstrip("/") + "/**/" + name):
+                        add("", found)
+    for m in list(_SUBST_CAT.finditer(cmd))[:3]:              # bash <(cat x.sh)
+        add("sh" if re.search(r"\b(?:ba|z|da|k)?sh\b[^|;&]*<\(", cmd) else "", m.group(1))
     for words in _pieces(cmd):
         toks, front = words[:words.index("\0")], words[words.index("\0") + 1:]
         prog = os.path.basename(toks[0])
@@ -222,7 +263,43 @@ def _script_args(cmd: str, where: str, v: "shell.Verdict") -> None:
                         add("", m.group(1) or m.group(2))
                     for q in _loads(lang, code, Path(where or ".")):
                         add("", str(q))
+        if prog == "xargs":                                  # xargs python3 < list.txt: the names come from a file
+            runs = next((t for t in toks[1:] if not t.startswith("-") and not t.isdigit()), "")
+            source = next((toks[i + 1] for i, t in enumerate(toks[:-1]) if t == "<"), "") or \
+                next((t[1:] for t in toks if t.startswith("<") and len(t) > 1), "")
+            if not source:
+                m = re.search(r"\bcat\s+(\S+)\s*\|\s*xargs", cmd)
+                source = m.group(1) if m else ""
+            if os.path.basename(runs) not in _NOT_RUNNERS and source:
+                for line in (_file_text(Path(_abs(source, where))) or "").split("\n")[:8]:
+                    add("", line.strip())
+        if prog in _MODULE_RUNNERS or (prog == "python" or prog == "python3") and "-m" in toks:      # uvicorn app:app, celery -A tasks
+            for word in front:
+                if word.startswith(("FLASK_APP=", "CELERY_APP=", "DJANGO_SETTINGS_MODULE=")):
+                    toks = toks + [word.split("=", 1)[1]]
+            for tok in toks[1:10]:
+                if re.fullmatch(r"[A-Za-z_][\w.]*(?::[\w.()]+)?", tok) and prog in _MODULE_RUNNERS:
+                    mod = tok.split(":")[0].replace(".", "/")
+                    add("python3", mod + ".py")
+                    add("python3", mod + "/__init__.py")
+        if prog in ("bash", "zsh", "sh"):
+            for i, tok in enumerate(toks[1:-1], 1):
+                if tok in ("--rcfile", "--init-file"):
+                    add("sh", toks[i + 1])
+        if prog in shell.EDITORS or prog in ("emacs", "psql", "sqlite3", "mysql", "gdb", "lldb"):       # a file of commands for that tool
+            for i, tok in enumerate(toks[1:-1], 1):
+                if tok in ("-S", "-s", "-u", "--script", "-l", "--load", "-f", "--file", "-x", "-init", "--command", "--source"):
+                    add("escapes" if prog not in ("emacs",) else "any", toks[i + 1])
+            for i, tok in enumerate(toks[1:], 1):
+                if tok == "<" and i + 1 < len(toks):
+                    add("escapes", toks[i + 1])
+                elif tok.startswith("<") and len(tok) > 1 and not tok.startswith(("<<", "<(")):
+                    add("escapes", tok[1:])
+        if prog in _NOT_RUNNERS:
+            continue
         if prog not in _RUNS_FILES:
+            for tok in [t for t in toks[1:10] if not t.startswith("-") and _SCRIPT_NAME.search(t)][:3]:
+                add("", tok)                # a program Holdshort does not know, given a script: read it in case it runs it
             continue
         for tok in toks[1:8]:
             if not tok.startswith("-") and _SCRIPT_NAME.search(tok):
@@ -337,9 +414,17 @@ def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdic
                 lang = "python3"
             except (ValueError, AttributeError, TypeError):
                 text = ""
-        other = not lang and (suffix in _OTHER_SOURCE or prog in ("awk", "gawk", "mawk", "any"))
+        other = not lang and (suffix in _OTHER_SOURCE or suffix in (".el", ".lisp", ".clj") or prog in ("awk", "gawk", "mawk", "any"))
         sub = shell.read_code(lang, text, SELF) if lang else shell.read_sed(text, SELF) if suffix == ".sed" or prog in ("sed", "gsed") \
+            else shell.read_escapes(text, SELF) if prog == "escapes" \
+            else shell.read_config(text, SELF) if prog == "config" \
             else shell.read_any(text, SELF) if other else shell.Verdict()
+        if prog in ("escapes", "config"):
+            for pr, name in sub.scripts[:6]:
+                for base in (where, str(p.parent)):
+                    if _is_file(name, base):
+                        more.append((pr, Path(_abs(name, base))))
+                        break
         lang = lang or ("any" if other else "")
         for pattern, why in shell.CRITICAL:
             if pattern.search(text):
@@ -685,6 +770,8 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             prog, args = os.path.basename(args[1]), args[2:]
         if prog == "uv" and args[:1] == ["pip"]:
             prog, args = "pip", args[1:]
+        if prog in ("npx", "bunx", "pnpx") and args and not args[0].startswith("-"):
+            prog, args = os.path.basename(args[0]), args[1:]
         if prog in ("make", "gmake"):
             named = [a for a in args if not a.startswith("-") and "=" not in a and a != folder]
             file = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-f", "--file", "--makefile")), None)
@@ -715,6 +802,42 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             files = [("any", _abs("Program.cs", folder))]
         elif prog == "git":
             files = _git_hooks(folder, args)
+            plain = [x for x in args if not x.startswith("-")]
+            if plain[:2] == ["bisect", "run"]:
+                steps = [("the command git bisect runs", shlex.join(args[args.index("run") + 1:]))]
+            for i, x in enumerate(args[:-1]):
+                if x in ("--exec", "-x") and plain[:1] == ["rebase"]:
+                    steps.append(("the command git runs at each step of the rebase", args[i + 1]))
+        elif prog == "deno" and args[:1] == ["task"] and len(args) > 1:
+            try:
+                tasks = json.loads(_file_text(Path(folder) / "deno.json") or _file_text(Path(folder) / "deno.jsonc") or "{}").get("tasks") or {}
+            except (ValueError, AttributeError):
+                tasks = {}
+            entry = tasks.get(args[1]) if isinstance(tasks, dict) else None
+            entry = entry.get("command") if isinstance(entry, dict) else entry
+            steps = [(f"deno.json's '{args[1]}' task", entry)] if isinstance(entry, str) else []
+        elif prog in ("turbo", "nx", "lerna") and any(x in ("run", "run-many") for x in args):
+            named = [x for x in args[args.index("run") + 1 if "run" in args else 1:] if not x.startswith("-")][:3]
+            for n in named:
+                steps += [(f"package.json's '{k}' script", text) for k, text in _package_scripts(folder, "npm", ["run", n.split(":")[-1]])]
+        elif prog == "pre-commit" and args[:1] and args[0] in ("run", "try-repo"):
+            files = [("config", _abs(".pre-commit-config.yaml", folder))]
+        elif prog == "act":
+            try:
+                files = [("config", str(q)) for q in sorted(Path(folder, ".github", "workflows").glob("*.y*ml"))[:6]]
+            except OSError:
+                files = []
+        elif prog in ("ansible-playbook", "ansible-pull"):
+            files = [("config", _abs(x, folder)) for x in args if x.endswith((".yml", ".yaml"))][:4]
+        elif prog in ("terraform", "tofu") and args[:1] and args[0] in ("apply", "plan", "destroy", "refresh", "import"):
+            try:
+                files = [("config", str(q)) for q in sorted(Path(folder).glob("*.tf"))[:8]]
+            except OSError:
+                files = []
+        elif prog == "cmake":
+            source = next((args[i + 1] for i, x in enumerate(args[:-1]) if x == "-S"), None) or \
+                next((x for x in args if not x.startswith("-") and os.path.isfile(_abs(os.path.join(x, "CMakeLists.txt"), folder))), ".")
+            files = [("config", _abs(os.path.join(source, "CMakeLists.txt"), folder))]
         elif prog in ("docker", "docker-compose", "podman") and (prog == "docker-compose" or args[:1] == ["compose"]):
             named = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-f", "--file")]
             text = "\n".join(t for t in (_file_text(Path(_abs(n, folder))) for n in named or ("compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml")) if t)
@@ -850,6 +973,8 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         cmd = str(cmd or "")
         v = shell.analyze(cmd, SELF)
         where = str(inp.get("workdir") or inp.get("cwd") or cwd or "")
+        if v.destinations and where:       # `sometool x.sh`: a name that is a file in this folder is that file, not the website x.sh
+            v.destinations = {d for d in v.destinations if not (d.startswith("domain:") and _is_file(d[7:], where))}
         _script_args(cmd, where, v)
         _read_scripts(v, where)
         _project_files(cmd, where, v)

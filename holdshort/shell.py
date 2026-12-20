@@ -1846,6 +1846,59 @@ def read_any(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
     return v
 
 
+_CONFIG_RUN = rx(r"""^[ \t]*-?[ \t]*["']?(?:run|shell|command|cmd|raw|entry|script|local_action|win_shell|ansible\.builtin\.(?:shell|command))["']?"""
+                 r"""[ \t]*[:=][ \t]*(.*)$""", re.M)
+_CMAKE_RUN = rx(r"\bCOMMAND[ \t]+(.+?)\)?[ \t]*$", re.M)
+_ESCAPES = rx(r"^[ \t]*(?:(?:silent!?[ \t]+)?:?![ \t]*|\\![ \t]*|\.(?:shell|system)[ \t]+|shell[ \t]+|system[ \t]+|call[ \t]+system\(['\"])(\S.{2,})$", re.M)
+
+
+def _commands(texts, self_names: tuple[str, ...]) -> Verdict:
+    v = Verdict()
+    for text in list(texts)[:60]:
+        got = analyze(text, self_names, _depth=2)
+        for reason in got.reasons:
+            if ORDER[got.levels.get(reason, "low")] >= ORDER["high"] and reason != HIDDEN_PROGRAM:
+                v.add(got.levels[reason], reason)
+        v.kinds |= got.kinds
+        v.destinations |= got.destinations
+        v.scripts += [s for s in got.scripts if s not in v.scripts]
+    return v
+
+
+def read_config(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
+    """The commands a settings file holds: `run:` in a workflow, `shell:` in a playbook, `entry:` in a pre-commit hook,
+    `command =` in a Terraform file, `COMMAND` in a CMake file. Each is judged like the same command typed."""
+    code = code[:300_000]
+    found = []
+    lines = code.split("\n")
+    for n, line in enumerate(lines):
+        m = _CONFIG_RUN.match(line)
+        if not m:
+            continue
+        value = m.group(1).strip()
+        if value in ("|", ">", "|-", ">-", "|+", ">+", ""):               # a block: the indented lines under it
+            depth = len(line) - len(line.lstrip())
+            block = []
+            for nxt in lines[n + 1:n + 60]:
+                if nxt.strip() and len(nxt) - len(nxt.lstrip()) <= depth:
+                    break
+                block.append(nxt.strip())
+            value = "\n".join(b for b in block if b)
+        value = value.strip()
+        if len(value) > 1 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1].replace('\\"', '"')
+        if value and not value.startswith(("{", "[")):
+            found.append(value)
+    found += [m.group(1) for m in _CMAKE_RUN.finditer(code)]
+    return _commands(found, self_names)
+
+
+def read_escapes(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
+    """A file of commands for another tool that can step out to the shell: `!cmd` in vim, `\\!` in psql, `.shell` in sqlite,
+    `shell` in gdb."""
+    return _commands([m.group(1).rstrip("'\")") for m in _ESCAPES.finditer(code[:200_000])], self_names)
+
+
 def read_sed(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
     """A sed script can run commands: `1e curl ... | sh`."""
     v = Verdict()
