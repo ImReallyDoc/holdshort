@@ -45,6 +45,7 @@ class Verdict:
     cloned: list = field(default_factory=list)          # repositories it clones ("github.com/owner/name")
     ai_home: str = ""                                   # HOME or CLAUDE_CONFIG_DIR set in front of the command being read
     unknown: list = field(default_factory=list)         # programs Holdshort has no rule for ("frobnicate"), for strict mode
+    touches: list = field(default_factory=list)         # files a script it runs writes to, where the file name matters ("~/.zshrc")
 
     def add(self, risk: str, reason: str | None = None, *kinds: str) -> None:
         if ORDER[risk] > ORDER[self.risk]:
@@ -1752,11 +1753,81 @@ _CODE_RUNS = rx(r"(?:\bos\.system|\bos\.popen|\bos\.exec\w*|\bos\.execute|\bio\.
                         r"\bspawn\w*|\bshell_exec|\bpassthru|\bproc_open|\bcheck_output|\bcheck_call|\bgetoutput)\s*\(?\s*"
                         r"(?:\[([^\[\]]{2,600})\]|[rbf]?([\"'])(.{2,600}?)\2)", re.S)
 _CODE_TICKS = rx(r"`([^`\n]{2,600})`|\bqx\s*[(\[{/]([^)\]}/\n]{2,600})[)\]}/]|%x\s*[(\[{]([^)\]}\n]{2,600})[)\]}]")
-_CODE_WIPES = rx(r"(rmtree|rmSync|rm_rf|rm_r|remove_dir_all|RemoveAll|removeSync|emptyDirSync|unlink|file\.remove|Deno\.remove|removeItem)"
-                         r"\s*\(\s*(?:atPath:\s*)?(os\.path\.expanduser\(\s*['\"]~/?['\"]\s*\)|"
-                         r"(pathlib\.)?Path\.home\(\)|os\.environ\[['\"]HOME['\"]\]|(require\(['\"]os['\"]\)|os)\.homedir\(\)|process\.env\.HOME|"
-                         r"Dir\.home|ENV\[['\"]HOME['\"]\]|\$ENV\{HOME\}|Deno\.env\.get\(['\"]HOME['\"]\)|NSHomeDirectory\(\)|"
-                         r"['\"](~|/|\$HOME)/?['\"])")
+_HOME = (r"(?:os\.path\.expanduser\(\s*['\"]~/?['\"]\s*\)|(?:pathlib\.)?Path\.home\(\)|Path\(['\"]~['\"]\)\.expanduser\(\)|"
+         r"os\.environ\[['\"]HOME['\"]\]|os\.environ\.get\(['\"]HOME['\"]\)|os\.getenv\(['\"]HOME['\"]\)|"
+         r"(?:require\(['\"](?:node:)?os['\"]\)|os)\.homedir\(\)|\bhomedir\(\)|process\.env\.HOME|Dir\.home|ENV\[['\"]HOME['\"]\]|"
+         r"\$ENV\{HOME\}|Deno\.env\.get\(['\"]HOME['\"]\)|os\.UserHomeDir\(\)|getenv\(['\"]HOME['\"]\)|NSHomeDirectory\(\)|"
+         r"\$_SERVER\[['\"]HOME['\"]\]|['\"](?:~|\$HOME)/?['\"])")
+_DELETES = (r"(?:rmtree|rmSync|rmdirSync|rm_rf|rm_r|remove_tree|remove_dir_all|RemoveAll|removeSync|emptyDirSync|emptyDir|"
+            r"rimraf(?:\.sync)?|fs\.rm|fs\.rmdir|file\.remove|Deno\.remove|removeItem|unlink)")
+_CODE_WIPES = rx(_DELETES + r"\s*\(\s*(?:atPath:\s*)?(?:" + _HOME + r"|['\"]/['\"])")
+# a name the code gives the home folder (`home = Path.home()`, `home, _ := os.UserHomeDir()`), so `rmtree(home)` is seen for what it is
+_HOME_NAME = rx(r"(?:^|[\s;{(,])(?:const\s+|let\s+|var\s+|my\s+)?\$?([A-Za-z_]\w*)\s*(?:,\s*\w+\s*)?(?::=|=)\s*" + _HOME + r"\s*!?\s*(?:;|\)|$)", re.M)
+_ANY_DELETE = rx(r"rmtree|\.unlink\(|os\.remove|os\.unlink|rmSync|unlinkSync|rm_rf|File\.delete|remove_tree|RemoveAll|Deno\.remove|\bunlink\b")
+NET_SEND = rx(r"requests\.(post|put|patch)|urlopen|http\.client|smtplib|socket\.|ftplib|paramiko|\bfetch\s*\(|axios|\.post\s*\(|net\.connect"
+              r"|https?\.request|Net::HTTP|LWP::|curl_exec|boto3|s3\.upload|http\.Post|httpx\.")
+_CONNECTS = rx(r"\.connect\s*\(|net\.connect|createConnection|TCPSocket|fsockopen|IO::Socket|create_connection|net\.Dial")
+_SHELL_BIN = rx(r"/bin/(?:ba|z|da)?sh\b|cmd\.exe|powershell|['\"](?:ba|z)?sh['\"]\s*,\s*\[?\s*['\"]-i['\"]")
+_WIRES = rx(r"dup2\s*\(|pty\.spawn|\.pipe\(\s*\w+\.stdin|stdin\.reopen|fdopen|proc_open|open\(\s*STD(?:IN|OUT)|Std(?:in|out)\s*=\s*conn")
+_ENV_ALL = rx(r"json\.dumps\([^)\n]{0,40}os\.environ\b(?!\s*[\[.])|(?:str|repr|urlencode)\(\s*os\.environ\s*\)|JSON\.stringify\(\s*process\.env\s*[,)]|"
+              r"ENV\.to_h|json_encode\(\s*(?:getenv\(\s*\)|\$_ENV|\$_SERVER)|Deno\.env\.toObject\(\)|os\.Environ\(\)")
+_DECODE_RUN = rx(r"(?:\b(?:exec|eval)\s*\(?\s*(?:compile\(\s*)?|new\s+Function\s*\(\s*)"
+                 r"(?:base64\.\w+decode|b64decode|bytes\.fromhex|zlib\.decompress|codecs\.decode|marshal\.loads|binascii\.unhexlify|atob|"
+                 r"Buffer\.from|Base64\.(?:strict_)?decode64|base64_decode|gzinflate|str_rot13|decode_base64|"
+                 r"__import__\(\s*['\"]base64['\"]\s*\)\.b64decode)\s*\(\s*(?:b?['\"]([A-Za-z0-9+/=\s]{16,})['\"])?")
+_CLOUD_DELETES = rx(r"\.objects\.all\(\)\.delete\(|\.delete_bucket\(|\bterminate_instances\(|\.delete_db_(?:instance|cluster)\(|\.delete_stack\(|"
+                    r"\.delete_table\(|\.delete_function\(|\.delete_secret\(|\.delete_volume\(|\.delete_objects\(|\.delete_user\(|"
+                    r"\b(?:DeleteBucket|DeleteObjects|DeleteTable|DeleteStack|DeleteDBInstance|DeleteDBCluster|DeleteFunction|DeleteSecret|"
+                    r"TerminateInstances)Command\b|\.delete_blobs\(|\.delete_container\(|\bdelete_namespaced_\w+\(|\bdelete_collection_\w+\(|"
+                    r"\.Bucket\([^)]*\)\.delete\(|bucket\.delete\(")
+_SQL_DROPS_ALL = rx(r"\bDROP\s+(?:DATABASE|SCHEMA)\b|\bdropDatabase\s*\(", re.I)
+_SQL_DROPS = rx(r"\bDROP\s+TABLE\b|\bTRUNCATE\s+(?:TABLE\s+)?\w", re.I)
+_DB_REMOTE = rx(r"psycopg|asyncpg|pymysql|mysql\.connector|MySQLdb|cx_Oracle|oracledb|pymssql|pyodbc|snowflake|redshift|bigquery|"
+                r"require\(['\"](?:pg|mysql2?|mssql)['\"]\)|from\s+['\"](?:pg|mysql2?|postgres)['\"]|postgres(?:ql)?://|mysql://|\bPG::|Mysql2::|PDO\(")
+_DB_LOCAL = rx(r"localhost|127\.0\.0\.1|sqlite|:memory:|host\.docker\.internal|_test\b|test_", re.I)
+_WALKS = rx(r"os\.walk\(|\.rglob\(|glob\([^)]*\*\*|readdirSync\(|Dir\.glob\(|scandir\(|filepath\.Walk|RecursiveDirectoryIterator|File::Find")
+_ENCRYPTS = rx(r"Fernet|\bAES\b|ChaCha20|\.encrypt\(|createCipheriv|openssl_encrypt|OpenSSL::Cipher|Crypt::")
+_BLANKS = rx(r"b?['\"]\\(?:0|x00)['\"]\s*\*|os\.urandom\(|\.truncate\(\s*0?\s*\)|secrets\.token_bytes\(|Buffer\.alloc\(|randomBytes\(")
+_WRITES_OVER = rx(r"open\([^\n]{0,160}?['\"][wr]\+?b?\+?['\"]\s*\)|writeFileSync|fs\.writeFile|\.write_bytes\(|File\.write|file_put_contents")
+
+
+def _code_marks(prog: str, code: str, v: Verdict, self_names: tuple[str, ...], file: bool, depth: int = 0) -> None:
+    """What a piece of code does that is the same thing in any language, whether it sits in a file or after -c."""
+    names = {m.group(1) for m in _HOME_NAME.finditer(code)} - {"_", "self", "this"}
+    if names:
+        if re.search(_DELETES + r"\s*\(\s*\$?(?:" + "|".join(map(re.escape, sorted(names))) + r")\s*[,)]", code):
+            v.add("critical", "deletes everything in your home folder, this folder or the system", "destructive")
+    homes = "(?:" + "|".join([_HOME] + [r"\b" + re.escape(n) + r"\b" for n in sorted(names)]) + ")"
+    if _ANY_DELETE.search(code) and re.search(
+            homes + r"\s*\.(?:iterdir|glob|rglob)\s*\(|(?:listdir|scandir|os\.walk|readdirSync|readdir|children|each_child)\s*\(\s*" + homes + r"\s*[,)]", code):
+        v.add("high", "goes through your home folder deleting what it finds", "destructive")
+    if _CONNECTS.search(code) and _SHELL_BIN.search(code) and _WIRES.search(code):
+        v.add("critical", "builds a reverse shell", "outbound")
+    if _ENV_ALL.search(code) and NET_SEND.search(code):
+        v.add("high", "sends every environment variable, where keys and tokens are kept, over the network", "outbound")
+    m = _DECODE_RUN.search(code)
+    if m:
+        v.add("high", "runs code it keeps scrambled until the moment it runs")
+        if m.group(1) and depth < 2:
+            try:
+                import base64
+                inner = base64.b64decode(re.sub(r"\s", "", m.group(1)) + "==", validate=False).decode("utf-8", "replace")
+            except (ValueError, TypeError):
+                inner = ""
+            if inner:
+                _code_commands(prog, inner, v, self_names, 1, limit=20, file=True)
+                _code_marks(prog, inner, v, self_names, True, depth + 1)
+    if not file:
+        return
+    if _CLOUD_DELETES.search(code):
+        v.add("high", "deletes things in a cloud account", "destructive")
+    if _SQL_DROPS_ALL.search(code) or (_SQL_DROPS.search(code) and _DB_REMOTE.search(code) and not _DB_LOCAL.search(code)):
+        v.add("high", "deletes a database or its tables", "destructive")
+    if _WALKS.search(code):
+        if _ENCRYPTS.search(code) and _ANY_DELETE.search(code):
+            v.add("high", "encrypts files and deletes the originals", "destructive")
+        elif _BLANKS.search(code) and _WRITES_OVER.search(code):
+            v.add("high", "overwrites files with empty or random data", "destructive")
 
 
 _CODE_STARTS = rx(r"\b(?:import\s+|from\s+)?(os\.system|os\.popen|subprocess|child_process|execSync|execFileSync|spawnSync|spawn|"
@@ -1770,6 +1841,7 @@ def read_code(prog: str, code: str, self_names: tuple[str, ...] = ()) -> Verdict
     importing subprocess or a network library; nearly every real script does."""
     v = Verdict()
     _code_commands(prog, code[:300_000], v, self_names, 1, limit=80, file=True)
+    _code_marks(prog, code[:300_000], v, self_names, True)
     return v
 
 
@@ -1840,6 +1912,7 @@ def _interpreter(prog: str, rest: list[str], v: Verdict, self_names: tuple[str, 
                 v.scripts.append((prog, script))
         return
     calm = _code_commands(prog, inline, v, self_names, depth)
+    _code_marks(prog, inline, v, self_names, False)
     if _CODE_DANGER.search(inline) and not calm:
         v.add("high", "runs inline code that reaches the network or starts other programs")
     else:

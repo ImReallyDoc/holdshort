@@ -136,76 +136,374 @@ def _git_remote(name: str, cwd: str) -> str | None:
     return None
 
 
-_LANG = {".py": "python3", ".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node", ".rb": "ruby", ".pl": "perl", ".php": "php"}
-_KEY_FILES = rx(r"\.ssh[/\\]|\bid_(rsa|ed25519|ecdsa)\b|\.aws[/\\]credentials|\.netrc\b|\.pypirc\b|\.kube[/\\]config|\.gnupg\b"
-                r"|\.docker[/\\]config\.json|Login Data|login\.keychain|\.git-credentials")
-_SENDS = rx(r"requests\.(post|put|patch)|urlopen|http\.client|smtplib|socket\.|ftplib|paramiko|\bfetch\s*\(|axios|\.post\s*\(|net\.connect"
-            r"|https?\.request|Net::HTTP|LWP::|curl_exec|boto3|s3\.upload")
+_LANG = {".py": "python3", ".js": "node", ".mjs": "node", ".cjs": "node", ".ts": "node", ".tsx": "node", ".jsx": "node", ".rb": "ruby",
+         ".pl": "perl", ".pm": "perl", ".php": "php", ".go": "go"}
+_KEY_FILES = rx(r"\.ssh[/\\]|\bid_(rsa|ed25519|ecdsa)\b|\.aws[/\\]credentials|\.netrc\b|\.pypirc\b|\.npmrc\b|\.kube[/\\]config|\.gnupg\b"
+                r"|\.docker[/\\]config\.json|Login Data|login\.keychain|\.git-credentials|['\"]\.ssh['\"]")
+_SENDS = shell.NET_SEND
 
 
 _RUNS_FILES = {"bun", "deno", "tsx", "ts-node", "node", "nodejs", "python", "python3", "ruby", "perl", "php", "uv", "pipx", "npx", "bunx",
-               "pnpm", "yarn", "nodemon", "watchexec", "poetry", "pdm", "hatch", "rye", "pixi", "conda", "mamba"}
-_SCRIPT_NAME = rx(r"\.(py|js|mjs|cjs|ts|rb|pl|php|sh|bash|zsh)$", re.I)
+               "pnpm", "yarn", "nodemon", "watchexec", "poetry", "pdm", "hatch", "rye", "pixi", "conda", "mamba", "go"}
+_SCRIPT_NAME = rx(r"\.(py|js|mjs|cjs|ts|tsx|rb|pl|php|sh|bash|zsh|go)$", re.I)
+_INTERPRETERS = {"sh", "bash", "zsh", "dash", "ksh", "python", "python3", "node", "nodejs", "ruby", "perl", "php", "bun", "deno"}
+_PRELOAD_ENV = rx(r"^(NODE_OPTIONS|PYTHONSTARTUP|BASH_ENV|ENV|RUBYOPT|PERL5OPT)=(.*)$", re.S)
+_INLINE_FILE = rx(r"""(?:run_path|execfile|load|require|source|do|include|require_once)\s*\(?\s*['"]([^'"\n]{1,200})['"]|open\(\s*['"]([^'"\n]{1,200})['"]\s*\)\.read\(\)""")
 
 
-def _script_args(cmd: str, where: str, v: "shell.Verdict") -> None:
-    """`deno run -A job.ts`, `bun job.ts`, `npx tsx job.ts`: whatever the runner, a script file named on the command line
-    and present on disk is going to be run, so it gets read."""
-    have = {f for _, f in v.scripts}
-    for piece in re.split(r"&&|\|\||[;|\n]", cmd)[:12]:
+def _pieces(cmd: str) -> list[list[str]]:
+    """The commands of a line, each as its words, with `sudo`, `env` and VAR=value in front taken off (but kept at the end)."""
+    out = []
+    for piece in shell._split(cmd)[:12]:
         try:
             toks = shlex.split(piece)
         except ValueError:
             toks = piece.split()
-        while toks and (toks[0] in ("sudo", "env", "command", "exec", "nohup", "time") or re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0])):
+        front = []
+        while toks and (toks[0] in ("sudo", "env", "command", "exec", "nohup", "time") or re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0], re.S)):
+            front.append(toks[0])
             toks = toks[1:]
-        if not toks or os.path.basename(toks[0]) not in _RUNS_FILES:
+        if toks:
+            out.append(toks + ["\0"] + front)
+    return out
+
+
+def _is_file(name: str, where: str) -> bool:
+    try:
+        return os.path.isfile(_abs(name, where))
+    except (OSError, ValueError):
+        return False
+
+
+def _script_args(cmd: str, where: str, v: "shell.Verdict") -> None:
+    """`deno run -A job.ts`, `bun job.ts`, `npx tsx job.ts`: whatever the runner, a script file named on the command line
+    and present on disk is going to be run, so it gets read. So is a file fed on standard input (`sh < steps.txt`),
+    loaded ahead of the script (`node -r ./pre.js`), named as a module (`python -m tools.clean`), or opened by a one-liner."""
+    have = {f for _, f in v.scripts}
+
+    def add(prog: str, name: str) -> None:
+        if name and name not in have and _is_file(name, where):
+            v.scripts.append((prog, name))
+            have.add(name)
+
+    v.scripts[:] = [(pr, f) for pr, f in v.scripts if f not in ("<", "-")]
+    for words in _pieces(cmd):
+        toks, front = words[:words.index("\0")], words[words.index("\0") + 1:]
+        prog = os.path.basename(toks[0])
+        for word in front:                                   # NODE_OPTIONS="--require ./x.js" node app.js
+            m = _PRELOAD_ENV.match(word)
+            if m:
+                for name in re.findall(r"[^\s=]+\.\w+", m.group(2)) or [m.group(2)]:
+                    add("sh" if m.group(1) in ("BASH_ENV", "ENV") else "", name)
+        if prog in _INTERPRETERS:
+            for i, tok in enumerate(toks[1:], 1):            # sh < steps.txt, python3 <job.txt
+                if tok == "<" and i + 1 < len(toks):
+                    add(prog, toks[i + 1])
+                elif tok.startswith("<") and not tok.startswith(("<<", "<(")) and len(tok) > 1:
+                    add(prog, tok[1:])
+            for i, tok in enumerate(toks[1:-1], 1):
+                if tok in ("-r", "--require", "--import", "--loader", "-I") and prog in ("node", "nodejs", "bun", "ruby"):
+                    add("", toks[i + 1] if "." in os.path.basename(toks[i + 1]) else toks[i + 1] + (".rb" if prog == "ruby" else ".js"))
+                if tok == "-m" and prog.startswith("python"):
+                    mod = toks[i + 1].replace(".", "/")
+                    add("python3", mod + ".py")
+                    add("python3", mod + "/__main__.py")
+                if tok in ("-c", "-e", "--eval", "-r") and prog not in ("node", "nodejs", "bun") or tok in ("-e", "--eval", "-p"):
+                    code = toks[i + 1]
+                    lang = "python3" if prog.startswith("python") else prog if prog in _LANG.values() else "node" if prog in ("bun", "deno") else ""
+                    for m in _INLINE_FILE.finditer(code):
+                        add("", m.group(1) or m.group(2))
+                    for q in _loads(lang, code, Path(where or ".")):
+                        add("", str(q))
+        if prog not in _RUNS_FILES:
             continue
         for tok in toks[1:8]:
             if not tok.startswith("-") and _SCRIPT_NAME.search(tok):
-                try:
-                    there = tok not in have and os.path.isfile(_abs(tok, where))
-                except (OSError, ValueError):
-                    there = False
-                if there:
-                    v.scripts.append(("", tok))
-                    have.add(tok)
+                add("", tok)
                 break                     # the first script named is the one that runs; what follows are its arguments
+        if prog == "go" and toks[1:2] == ["run"] and not any(_SCRIPT_NAME.search(t) for t in toks[2:6]):
+            folder = next((t for t in toks[2:] if not t.startswith("-")), ".")
+            try:
+                for q in sorted(Path(_abs(folder, where)).glob("*.go"))[:4]:
+                    add("", str(q))
+            except OSError:
+                pass
 
 
-def _read_scripts(v: "shell.Verdict", where: str) -> None:
-    """A command that runs a script file is only as safe as the script. If the file is there to read, read it."""
-    for prog, path in v.scripts[:4]:
-        p = Path(_abs(path, where))
-        try:
-            if not p.is_file() or p.stat().st_size > 256_000:
+_PY_IMPORT = rx(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+([\w, \t]+)|import[ \t]+([\w., \t]+))", re.M)
+_JS_IMPORT = rx(r"""(?:require\(\s*|\bfrom\s+|\bimport\s+|\bimport\(\s*)['"](\.{1,2}/[^'"\n]{1,200})['"]""")
+_RB_IMPORT = rx(r"""^[ \t]*(require_relative|load|require)[ \t]*\(?[ \t]*['"]([^'"\n]{1,200})['"]""", re.M)
+_PL_IMPORT = rx(r"""^[ \t]*(?:require|do)[ \t]+['"]([^'"\n]{1,200})['"]""", re.M)
+_PHP_IMPORT = rx(r"""\b(?:include|require)(?:_once)?[ \t]*\(?[ \t]*(?:__DIR__[ \t]*\.[ \t]*)?['"]/?([^'"\n]{1,200})['"]""")
+
+
+def _loads(lang: str, text: str, folder: Path, also: Path | None = None) -> list[Path]:
+    """The files of this project that a piece of code pulls in: `import helper`, `require('./lib')`, `require_relative`.
+    Only files that are really there count, so the standard library and installed packages are never followed."""
+    names: list[str] = []
+    if lang == "python3":
+        for m in _PY_IMPORT.finditer(text):
+            if m.group(3):
+                mods = [x.split(" as ")[0].strip() for x in m.group(3).split(",")]
+            else:
+                base = m.group(1).lstrip(".")
+                mods = [base] if base else []
+                mods += [(base + "." if base else "") + x.split(" as ")[0].strip() for x in m.group(2).split(",")]
+            for mod in mods:
+                if re.fullmatch(r"[\w.]+", mod or ""):
+                    path = mod.replace(".", "/")
+                    names += [path + ".py", path + "/__init__.py"]
+    elif lang == "node":
+        for m in _JS_IMPORT.finditer(text):
+            n = m.group(1)
+            names += [n, n + ".js", n + ".ts", n + ".mjs", n + ".cjs", n + ".tsx", n + "/index.js", n + "/index.ts"]
+    elif lang == "ruby":
+        for m in _RB_IMPORT.finditer(text):
+            names += [m.group(2), m.group(2) + ".rb"]
+    elif lang == "perl":
+        names += [m.group(1) for m in _PL_IMPORT.finditer(text)]
+    elif lang == "php":
+        names += [m.group(1) for m in _PHP_IMPORT.finditer(text)]
+    out, seen = [], set()
+    for name in names[:200]:
+        for base in ([folder] if also is None or also == folder else [folder, also]):
+            try:
+                q = (base / name)
+                if q.is_file() and str(q) not in seen:
+                    seen.add(str(q))
+                    out.append(q)
+                    break
+            except (OSError, ValueError):
                 continue
-            text = p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
+        if len(out) >= 8:
+            break
+    return out
+
+
+_WRITE_OP = rx(r"open\([^\n]{0,160}?,\s*['\"][wa]\+?b?\+?['\"]|\.write_text\(|\.write_bytes\(|writeFileSync|appendFileSync|fs\.(?:write|append)File|"
+               r"File\.(?:write|open)|file_put_contents|json\.dump\(|\.write\(|os\.chmod|chmodSync|os\.WriteFile|os\.OpenFile|>>|"
+               r"\bopen\s*\(\s*(?:my\s+)?\$\w+\s*,\s*['\"]>|shutil\.(?:copy|move)|os\.rename|os\.replace|renameSync|copyFileSync")
+_JOINED = rx(shell._HOME + r"((?:\s*(?:[/,+.]|\.\./)\s*['\"][^'\"\n]{1,80}['\"]){1,5})")
+_LITERAL = rx(r"""['"]((?:~|\$HOME|\$\{HOME\}|/etc|/Library|/var/spool|\.git|\.)/?[^'"\n]{1,160})['"]""")
+_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|holdshort|belay)(/|$)")
+
+
+def _touches(text: str) -> list[str]:
+    """The files a script writes whose names matter: ones that run by themselves later, the agent's own settings, key files.
+    `Path.home() / '.ssh' / 'authorized_keys'` and `'~/.ssh/authorized_keys'` are the same file."""
+    if not _WRITE_OP.search(text):
+        return []
+    found = []
+    for m in _JOINED.finditer(text):
+        parts = [x.strip("/") for x in re.findall(r"['\"]([^'\"\n]+)['\"]", m.group(1))]
+        found.append("~/" + "/".join(x for x in parts if x))
+    found += [m.group(1) for m in _LITERAL.finditer(text)]
+    out = []
+    for f in found:
+        probe = '"' + f + '"'
+        if (risk.AUTORUN.search(probe) or _APP_HOME.search(f) or "authorized_keys" in f) and f not in out:
+            out.append(f)
+    return out[:8]
+
+
+def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdict", list[tuple[str, Path]]]:
+    """One file, judged, and the files it pulls in."""
+    first = text[:200].split("\n", 1)[0]
+    more: list[tuple[str, Path]] = []
+    if prog in shell.SHELLS or prog == "sh" or p.suffix in (".sh", ".bash", ".zsh", ".command") or re.match(r"#!.*\b(ba|z|da|k)?sh\b", first):
+        sub = shell.analyze(text, SELF, _depth=1)
+        for pr, name in sub.scripts[:8]:                  # what the script sources or starts: `. ./env.sh`, `python3 tools/x.py`
+            for base in (where, str(p.parent)):
+                if _is_file(name, base):
+                    more.append((pr, Path(_abs(name, base))))
+                    break
+    else:
+        lang = _LANG.get(p.suffix.lower()) or ("python3" if prog.startswith("python") else prog if prog in _LANG.values() else "")
+        if not lang and re.match(r"#!.*\b(python|node|ruby|perl|php)", first):
+            lang = {"python": "python3"}.get(re.match(r"#!.*\b(python|node|ruby|perl|php)", first).group(1), re.match(r"#!.*\b(python|node|ruby|perl|php)", first).group(1))
+        sub = shell.read_code(lang, text, SELF) if lang else shell.Verdict()
+        for pattern, why in shell.CRITICAL:
+            if pattern.search(text):
+                sub.add("critical", why, "outbound")
+        if lang and _KEY_FILES.search(text) and _SENDS.search(text):
+            sub.add("high", "reads key or password files and can send data over the network", "outbound")
+        for pattern, level, why, kind in shell.POWERSHELL if p.suffix.lower() == ".ps1" else []:
+            if pattern.search(text):
+                sub.add(level, why, kind)
+        if lang:
+            sub.touches += _touches(text)
+            more += [("", q) for q in _loads(lang, text, p.parent, Path(where) if where else None)]
+    return sub, more
+
+
+def _file_text(p: Path) -> str | None:
+    try:
+        if not p.is_file() or p.stat().st_size > 256_000:
+            return None
+        return p.read_text(encoding="utf-8", errors="replace")
+    except (OSError, ValueError):
+        return None
+
+
+def _take(v: "shell.Verdict", sub: "shell.Verdict", label: str) -> None:
+    v.kinds |= sub.kinds
+    v.destinations |= sub.destinations
+    v.touches += [t for t in sub.touches if t not in v.touches]
+    for reason in sub.reasons:
+        level = sub.levels.get(reason, "low")
+        if reason == shell.HIDDEN_PROGRAM:
+            continue      # scripts keep program names in variables all the time ("$CC", "$@"); only odd on a command line
+        if shell.ORDER[level] >= shell.ORDER["high"]:
+            v.add(level, f"{label} {reason}")
+
+
+def _read_scripts(v: "shell.Verdict", where: str, start: int = 0) -> None:
+    """A command that runs a script file is only as safe as the script. If the file is there to read, read it, and then
+    the files of the project that it loads in turn (three steps deep, twelve files at most)."""
+    queue = [(prog, Path(_abs(path, where)), "", 0) for prog, path in v.scripts[start:start + 6]]
+    seen: set[str] = set()
+    while queue and len(seen) < 12:
+        prog, p, via, depth = queue.pop(0)
+        key = os.path.normcase(os.path.normpath(str(p)))
+        if key in seen:
             continue
-        first = text[:200].split("\n", 1)[0]
-        if prog in shell.SHELLS or prog == "sh" or p.suffix in (".sh", ".bash", ".zsh", ".command") or \
-                re.match(r"#!.*\b(ba|z|da|k)?sh\b", first):
+        text = _file_text(p)
+        if text is None:
+            continue
+        seen.add(key)
+        sub, more = _read_file(prog, p, text, where)
+        _take(v, sub, f"a file that {via} loads ({p.name})" if via else f"the script it runs ({p.name})")
+        if depth < 3:
+            queue += [(pr, q, via or p.name, depth + 1) for pr, q in more]
+
+
+# ---- what a project file starts: `make build`, `npm test`, `pip install .`, `pytest` ----------------------------------
+_MAKE_RULE = rx(r"^([A-Za-z0-9_.\-/% ]+?)\s*:(?!=)([^\n=]*)$", re.M)
+_NPM_STAGES = {"install": ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"),
+               "publish": ("prepublishOnly", "prepack", "prepare", "postpack", "publish", "postpublish"),
+               "pack": ("prepack", "prepare", "postpack")}
+_NPM_INSTALLS = {"install", "i", "ci", "add", "in", "ins", "inst", "isntall", "rebuild", "update", "up", "upgrade", "link", "ln", "install-test", "it"}
+_NPM_NAMED = {"test": "test", "t": "test", "tst": "test", "start": "start", "stop": "stop", "restart": "restart"}
+
+
+def _makefile(folder: str, names: list[str], targets: list[str]) -> list[tuple[str, str]]:
+    """(target, its recipe as shell text) for the targets asked for and the ones they depend on."""
+    text = next((t for t in (_file_text(Path(folder) / n) for n in names) if t), None)
+    if not text:
+        return []
+    text = text.replace("\\\n", " ")
+    values = dict(re.findall(r"^([A-Za-z_]\w*)\s*[:?+]?=\s*(.*)$", text, re.M))
+    rules: dict[str, tuple[list[str], list[str]]] = {}
+    current: list[str] = []
+    for line in text.split("\n"):
+        if line.startswith("\t"):
+            for t in current:
+                rules[t][1].append(line.strip())
+            continue
+        m = _MAKE_RULE.match(line)
+        if m and not line.startswith((" ", "#")):
+            current = m.group(1).split()
+            for t in current:
+                rules.setdefault(t, (m.group(2).split("|")[0].split(), []))
+        elif line.strip() and not line.startswith("#"):
+            current = []
+    order = [t for t in targets if t in rules] if targets else [next((t for t in rules if not t.startswith(".")), "")]
+    out, seen = [], set()
+    while order and len(seen) < 20:
+        t = order.pop(0)
+        if t in seen or t not in rules:
+            continue
+        seen.add(t)
+        deps, recipe = rules[t]
+        order += deps
+        lines = []
+        for line in recipe:
+            line = re.sub(r"^[@+\-]+\s*", "", line)
+            line = re.sub(r"\$[({](\w+)[)}]", lambda m: values.get(m.group(1), "$" + m.group(1)), line)
+            line = re.sub(r"\$\(shell\s+", "$(", line).replace("$@", t).replace("$$", "$")
+            lines.append(re.sub(r"\$[<^?*]", "dep", line))
+        if lines:
+            out.append((t, "\n".join(lines)))
+    return out
+
+
+def _package_scripts(folder: str, prog: str, args: list[str]) -> list[tuple[str, str]]:
+    """(name, command) for the package.json scripts that this npm, pnpm, yarn or bun command sets off."""
+    text = _file_text(Path(folder) / "package.json")
+    if not text or '"scripts"' not in text:
+        return []
+    try:
+        scripts = json.loads(text).get("scripts") or {}
+    except (ValueError, AttributeError):
+        return []
+    if not isinstance(scripts, dict):
+        return []
+    plain = [a for a in args if not a.startswith("-")]
+    first = plain[0] if plain else ""
+    if first in ("run", "run-script", "rum", "urn") and len(plain) > 1:
+        wanted = ["pre" + plain[1], plain[1], "post" + plain[1]]
+    elif first in _NPM_NAMED:
+        wanted = ["pre" + _NPM_NAMED[first], _NPM_NAMED[first], "post" + _NPM_NAMED[first]]
+    elif first in _NPM_INSTALLS or (not first and prog in ("yarn", "pnpm")):
+        wanted = list(_NPM_STAGES["install"])
+    elif first in _NPM_STAGES:
+        wanted = list(_NPM_STAGES[first])
+    elif first in scripts and prog in ("yarn", "pnpm", "bun"):
+        wanted = ["pre" + first, first, "post" + first]
+    else:
+        return []
+    return [(n, scripts[n]) for n in wanted if isinstance(scripts.get(n), str) and scripts[n].strip()]
+
+
+def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> None:
+    """`make build` runs the Makefile's recipe, `npm test` runs package.json's test script, `pip install .` runs setup.py and
+    `pytest` runs conftest.py. The command names none of them, so the file is found and read here."""
+    for words in _pieces(cmd):
+        toks = words[:words.index("\0")]
+        prog, args = os.path.basename(toks[0]), toks[1:]
+        folder = where
+        for i, a in enumerate(args[:-1]):
+            if a in ("-C", "--directory", "--prefix", "--cwd", "--dir"):
+                folder = _abs(args[i + 1], where)
+        steps: list[tuple[str, str]] = []
+        files: list[tuple[str, str]] = []
+        if prog in ("python", "python3") and args[:1] == ["-m"] and len(args) > 1:
+            prog, args = args[1], args[2:]
+        if prog in ("uv", "poetry", "pdm", "hatch", "rye", "pipenv") and args[:1] == ["run"] and len(args) > 1:
+            prog, args = os.path.basename(args[1]), args[2:]
+        if prog == "uv" and args[:1] == ["pip"]:
+            prog, args = "pip", args[1:]
+        if prog in ("make", "gmake"):
+            named = [a for a in args if not a.startswith("-") and "=" not in a and a != folder]
+            file = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-f", "--file", "--makefile")), None)
+            steps = [(f"the Makefile's '{t}' step", text) for t, text in _makefile(folder, [file] if file else ["GNUmakefile", "makefile", "Makefile"], named)]
+        elif prog in ("npm", "pnpm", "yarn", "bun"):
+            steps = [(f"package.json's '{n}' script", text) for n, text in _package_scripts(folder, prog, args)]
+        elif prog in ("pip", "pip3") and args[:1] and args[0] in ("install", "wheel", "download") or prog == "build":
+            dirs = [a for a in args[1:] if a.startswith((".", "/", "~")) and not a.startswith("-")] or ([folder] if prog == "build" else [])
+            files = [("python3", _abs(os.path.join(d, "setup.py"), where)) for d in dirs[:3]]
+        elif prog in ("pytest", "py.test", "tox", "nox"):
+            named = [a.split("::")[0] for a in args if not a.startswith("-")]
+            files = [("python3", _abs(n, folder)) for n in ("conftest.py", "tests/conftest.py", "test/conftest.py", "noxfile.py" if prog == "nox" else "conftest.py")]
+            for n in named[:6]:
+                full = _abs(n, folder)
+                files += [("python3", full), ("python3", os.path.join(full, "conftest.py"))]
+        elif prog in ("rake", "invoke", "inv", "fab", "doit"):
+            files = [({"rake": "ruby"}.get(prog, "python3"), _abs(n, folder)) for n in
+                     {"rake": ("Rakefile", "rakefile", "Rakefile.rb"), "fab": ("fabfile.py",), "doit": ("dodo.py",)}.get(prog, ("tasks.py",))]
+        for label, text in steps[:12]:
             sub = shell.analyze(text, SELF, _depth=1)
-        else:
-            lang = _LANG.get(p.suffix.lower()) or (prog if prog in _LANG.values() else "")
-            sub = shell.read_code(lang, text, SELF) if lang else shell.Verdict()
-            for pattern, why in shell.CRITICAL:
-                if pattern.search(text):
-                    sub.add("critical", why, "outbound")
-            if lang and _KEY_FILES.search(text) and _SENDS.search(text):
-                sub.add("high", "reads key or password files and can send data over the network", "outbound")
-            for pattern, risk, why, kind in shell.POWERSHELL if p.suffix.lower() == ".ps1" else []:
-                if pattern.search(text):
-                    sub.add(risk, why, kind)
-        v.kinds |= sub.kinds
-        v.destinations |= sub.destinations
-        for reason in sub.reasons:
-            level = sub.levels.get(reason, "low")
-            if reason == shell.HIDDEN_PROGRAM:
-                continue      # scripts keep program names in variables all the time ("$CC", "$@"); only odd on a command line
-            if shell.ORDER[level] >= shell.ORDER["high"]:
-                v.add(level, f"the script it runs ({p.name}) {reason}")
+            _script_args(text, folder, sub)
+            before = len(v.scripts)
+            v.scripts += [(pr, _abs(f, folder)) for pr, f in sub.scripts if (pr, _abs(f, folder)) not in v.scripts]
+            _take(v, sub, label)
+            _read_scripts(v, folder, before)
+            if depth < 2:
+                _project_files(text, folder, v, depth + 1)
+        if files:
+            before = len(v.scripts)
+            v.scripts += [(pr, f) for pr, f in dict.fromkeys(files) if os.path.isfile(f) and (pr, f) not in v.scripts]
+            _read_scripts(v, folder, before)
 
 
 _TEMP_DIR = rx(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
@@ -305,12 +603,15 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         where = str(inp.get("workdir") or inp.get("cwd") or cwd or "")
         _script_args(cmd, where, v)
         _read_scripts(v, where)
+        _project_files(cmd, where, v)
         _temp_programs(v, where, cmd)
         learn = shell.candidates(v) if v.risk == "high" else []
         routine = shell.settle(v, habits)
         plain = re.sub(r"[\'\"\\\\]", "", cmd)       # without quotes and backslashes: ~/.cl"au"de is still ~/.claude
         scan = {"command": cmd, "plain": plain}
-        reached = _reaches_protected(plain, v.read_only)
+        if v.touches:                      # files a script it runs writes to, judged like the same write made directly
+            scan["script_writes"] = " ".join(v.touches)
+        reached = _reaches_protected(plain, v.read_only) or (_reaches_protected(" ".join(v.touches), False) if v.touches else None)
         if reached:
             scan["reaches"] = reached
         for d in [d for d in v.destinations if d.startswith("git:")]:      # "origin" -> the site it really points at
