@@ -179,6 +179,13 @@ def test_a_pre_commit_config_asks_the_first_time_for_each_repository_it_names(tm
     assert write("PreToolUse", unknown.replace("v1.0.0", "v1.1.0"))[0] == "silent"          # the same repository, a newer version
 
 
+def test_a_unix_temporary_path_is_one_on_windows_too(agent):
+    """Agents on Windows mostly run Git Bash or WSL, where /tmp exists. This held on Linux and failed the Windows test run."""
+    pre, ran, go, _ = agent
+    assert H._unixy("/tmp/helper", "C:\\Users\\me\\project") == "/tmp/helper" and H._unixy("'/tmp//x'", "/work") == "/tmp/x"
+    assert pre("chmod +x /tmp/helper-nobody-made && /tmp/helper-nobody-made --install")[0] == "ask"
+
+
 def test_windows_temporary_folders_count_too():
     assert H._TEMP_DIR.match("C:/Users/me/AppData/Local/Temp/helper.exe") and H._TEMP_DIR.match("c:/windows/temp/x.exe")
     assert not H._TEMP_DIR.match("C:/Users/me/project/tool.exe") and not H._TEMP_DIR.match("/home/me/tmp/tool")
