@@ -414,6 +414,10 @@ def test_wrap_and_unwrap_from_the_command_line(env, capsys):
     assert "Claude Code: checked by Holdshort" in capsys.readouterr().out
     assert main(["unwrap"]) == 0
     assert not H.installed(e.home / ".claude/settings.json")
+    capsys.readouterr()
+    assert main(["doctor"]) == 1                                             # the app is there and unchecked again
+    said = capsys.readouterr().out
+    assert "! Claude Code: only its MCP servers are covered" in said and "All good." not in said and "need attention" in said
 
 
 def test_wrap_can_leave_built_in_tools_alone(env, capsys):
