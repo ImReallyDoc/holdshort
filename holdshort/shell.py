@@ -1809,7 +1809,7 @@ _WRITES_OVER = rx(r"open\([^\n]{0,160}?['\"][wr]\+?b?\+?['\"]\s*\)|writeFileSync
 
 
 _STRING = rx(r"\"((?:[^\"\\\n]|\\.){0,1500})\"|'((?:[^'\\\n]|\\.){0,1500})'")
-_EXEC_WORD = rx(r"(?:system|exec\w*|popen|spawn\w*|Command|ProcessBuilder|Process|execute|shell\w*|commandLine|subprocess|\bsh\b|\bbash\b)[^;\n]{0,160}$")
+_EXEC_WORD = rx(r"(?:system|exec\w*|popen|spawn\w*|Command|run_command|ProcessBuilder|Process|execute|shell\w*|commandLine|subprocess|\bsh\b|\bbash\b)[^;\n]{0,160}$")
 _SED_RUNS = rx(r"^\s*[\d,$~/\\\w]*\s*e\s+(\S.{3,})$", re.M)
 
 
@@ -1848,6 +1848,8 @@ def read_any(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
 
 _CONFIG_RUN = rx(r"""^[ \t]*-?[ \t]*["']?(?:run|shell|command|cmd|raw|entry|script|local_action|win_shell|ansible\.builtin\.(?:shell|command))["']?"""
                  r"""[ \t]*[:=][ \t]*(.*)$""", re.M)
+_PROGRAM_LIST = rx(r"\bprogram\s*=\s*\[([^\]\n]{1,400})\]")
+_NIX_HOOK = rx(r"(?:shellHook|preBuild|postInstall|buildPhase|installPhase)\s*=\s*''(.{1,4000}?)''\s*;", re.S)
 _CMAKE_RUN = rx(r"\bCOMMAND[ \t]+(.+?)\)?[ \t]*$", re.M)
 _ESCAPES = rx(r"^[ \t]*(?:(?:silent!?[ \t]+)?:?![ \t]*|\\![ \t]*|\.(?:shell|system)[ \t]+|shell[ \t]+|system[ \t]+|call[ \t]+system\(['\"])(\S.{2,})$", re.M)
 
@@ -1890,6 +1892,10 @@ def read_config(code: str, self_names: tuple[str, ...] = ()) -> Verdict:
         if value and not value.startswith(("{", "[")):
             found.append(value)
     found += [m.group(1) for m in _CMAKE_RUN.finditer(code)]
+    for m in _PROGRAM_LIST.finditer(code):              # Terraform: program = ["sh", "x.sh"]
+        found.append(" ".join(re.findall(r"""["']([^"'\n]*)["']""", m.group(1))))
+    for m in _NIX_HOOK.finditer(code):                  # Nix: shellHook = '' ... '';
+        found.append(m.group(1))
     return _commands(found, self_names)
 
 

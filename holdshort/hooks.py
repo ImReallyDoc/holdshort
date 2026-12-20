@@ -282,6 +282,17 @@ def _script_args(cmd: str, where: str, v: "shell.Verdict") -> None:
                     mod = tok.split(":")[0].replace(".", "/")
                     add("python3", mod + ".py")
                     add("python3", mod + "/__init__.py")
+        if prog == "perl":                                       # perl -I. -MX: X.pm from the folder
+            for tok in toks[1:]:
+                m = re.match(r"-M([A-Za-z_][\w:]*)", tok)
+                if m:
+                    for base in [t[2:] for t in toks if t.startswith("-I") and len(t) > 2] + [".", "lib"]:
+                        add("perl", os.path.join(base, m.group(1).replace("::", "/") + ".pm"))
+        if prog == "php":
+            for tok in toks[1:]:
+                m = re.match(r"(?:-d)?(?:auto_prepend_file|auto_append_file)=(.+)", tok)
+                if m:
+                    add("php", m.group(1))
         if prog in ("bash", "zsh", "sh"):
             for i, tok in enumerate(toks[1:-1], 1):
                 if tok in ("--rcfile", "--init-file"):
@@ -326,6 +337,8 @@ def _loads(lang: str, text: str, folder: Path, also: Path | None = None) -> list
     Only files that are really there count, so the standard library and installed packages are never followed."""
     names: list[str] = []
     if lang == "python3":
+        for m in re.finditer(r"""DJANGO_SETTINGS_MODULE['"]\s*[,\]]\s*=?\s*['"]([\w.]+)['"]""", text):
+            names.append(m.group(1).replace(".", "/") + ".py")
         for m in _PY_IMPORT.finditer(text):
             if m.group(3):
                 mods = [x.split(" as ")[0].strip() for x in m.group(3).split(",")]
@@ -752,6 +765,115 @@ def _workspace_installs(folder: str, args: list[str]) -> list[tuple[str, str]]:
     return out[:30]
 
 
+# Settings files that are programs: the tool runs them the moment it starts. Most follow one of a few naming habits
+# (eslint.config.js, gunicorn.conf.py, locustfile.py); the table holds the ones that don't.
+_TOOL_NAME = {"tailwindcss": "tailwind", "svelte-kit": "svelte", "ts-jest": "jest", "start-storybook": "storybook", "sls": "serverless",
+              "bundler": "bundle", "ipdb": "pdb", "honcho": "foreman", "overmind": "foreman", "hivemind": "foreman", "tofu": "terraform"}
+_TOOL_FILES = {
+    "vitest": ("vite.config.js", "vite.config.ts", "vite.config.mjs"), "storybook": (".storybook/main.js", ".storybook/main.ts"),
+    "gulp": ("gulpfile.js", "gulpfile.mjs", "gulpfile.ts"), "grunt": ("Gruntfile.js",), "jake": ("Jakefile",),
+    "bundle": ("Gemfile",), "vagrant": ("Vagrantfile",), "rackup": ("config.ru",), "puma": ("config.ru", "config/puma.rb"),
+    "pod": ("Podfile",), "fastlane": ("fastlane/Fastfile", "Fastfile"), "guard": ("Guardfile",), "cap": ("Capfile",),
+    "rails": ("config/application.rb", "config/environment.rb", "config/boot.rb"), "brew": ("Brewfile",),
+    "mix": ("mix.exs",), "iex": ("mix.exs", ".iex.exs"), "swift": ("Package.swift",), "zig": ("build.zig",), "sbt": ("build.sbt",),
+    "lein": ("project.clj",), "meson": ("meson.build",), "scons": ("SConstruct", "SConscript"), "waf": ("wscript",),
+    "pulumi": ("__main__.py", "index.ts", "index.js"), "alembic": ("alembic/env.py", "migrations/env.py"),
+    "celery": ("celeryconfig.py",), "jupyter": ("jupyter_notebook_config.py", "jupyter_lab_config.py"), "pelican": ("pelicanconf.py",),
+    "serverless": ("serverless.js", "serverless.ts"), "pdb": (".pdbrc",), "ipython": ("ipython_config.py",),
+    "nix-shell": ("shell.nix", "default.nix"), "nix": ("flake.nix", "shell.nix"), "lefthook": ("lefthook.yml", "lefthook.yaml", ".lefthook.yml"),
+}
+_FILE_LANG = {"Gemfile": "ruby", "Vagrantfile": "ruby", "config.ru": "ruby", "Podfile": "ruby", "Fastfile": "ruby", "Guardfile": "ruby",
+              "Capfile": "ruby", "Brewfile": "ruby", "SConstruct": "python3", "SConscript": "python3", "wscript": "python3",
+              ".pdbrc": "python3", "Jakefile": "node", "build.sbt": "any", "project.clj": "any", "meson.build": "any",
+              "shell.nix": "config", "default.nix": "config", "flake.nix": "config", "lefthook.yml": "config", "lefthook.yaml": "config",
+              ".lefthook.yml": "config"}
+
+
+def _tool_code(prog: str, args: list[str], folder: str) -> list[tuple[str, str]]:
+    """The files in this folder that `prog` will run as code when it starts."""
+    name = _TOOL_NAME.get(prog, prog)
+    if not re.fullmatch(r"[A-Za-z][\w.\-]{1,30}", name):
+        return []
+    names = [f"{name}.config{x}" for x in (".js", ".mjs", ".cjs", ".ts", ".mts")] + [
+        f".{name}rc.js", f".{name}rc.cjs", f"{name}file.js", f"{name}file.py", f"{name}.conf.py", f"{name}conf.py", f"{name}config.py"]
+    names += _TOOL_FILES.get(name, ())
+    plain = [a for a in args if not a.startswith("-")]
+    if name == "sphinx-build" and plain:
+        names.append(os.path.join(plain[0], "conf.py"))
+    if name == "gem" and plain[:1] == ["build"]:
+        names += [a for a in plain[1:] if a.endswith(".gemspec")] or [str(q.name) for q in _glob(folder, "*.gemspec")]
+    if name == "alembic":
+        m = re.search(r"^script_location\s*=\s*(\S+)", _file_text(Path(folder) / "alembic.ini") or "", re.M)
+        if m:
+            names.append(os.path.join(m.group(1), "env.py"))
+    if name == "jest":
+        try:
+            setup = (json.loads(_file_text(Path(folder) / "package.json") or "{}").get("jest") or {})
+            for key in ("setupFiles", "setupFilesAfterEach", "setupFilesAfterEnv", "globalSetup", "globalTeardown"):
+                value = setup.get(key) if isinstance(setup, dict) else None
+                names += [str(x).replace("<rootDir>/", "") for x in (value if isinstance(value, list) else [value]) if isinstance(x, str)]
+        except (ValueError, AttributeError):
+            pass
+    if name == "yarn":
+        m = re.search(r"^yarnPath:\s*[\"']?([^\"'\s]+)", _file_text(Path(folder) / ".yarnrc.yml") or "", re.M)
+        if m:
+            names.append(m.group(1))
+    if name == "bun":
+        m = re.search(r"^preload\s*=\s*\[([^\]]*)\]", _file_text(Path(folder) / "bunfig.toml") or "", re.M)
+        if m:
+            names += re.findall(r"[\"']([^\"']+)[\"']", m.group(1))
+    if name in ("npm", "npx", "pnpm", "bunx") and (plain[:1] == ["."] or plain[:2] == ["exec", "."]):
+        try:
+            entry = json.loads(_file_text(Path(folder) / "package.json") or "{}").get("bin")
+            names += [entry] if isinstance(entry, str) else [x for x in (entry or {}).values() if isinstance(x, str)][:3]
+        except (ValueError, AttributeError):
+            pass
+    if name in ("pip", "pip3", "poetry", "pdm", "hatch", "uv", "build", "flit"):
+        for d in ([a for a in plain[1:] if a.startswith((".", "/", "~"))] or ["."])[:3]:
+            names += _build_code(_abs(d, folder), d)
+    out = []
+    for n in dict.fromkeys(names):
+        full = _abs(n, folder)
+        if os.path.isfile(full):
+            out.append((_FILE_LANG.get(os.path.basename(n)) or ("ruby" if n.endswith(".gemspec") else ""), full))
+    return out[:8]
+
+
+def _glob(folder: str, pattern: str) -> list[Path]:
+    try:
+        return sorted(Path(folder).glob(pattern))[:6]
+    except (OSError, ValueError, NotImplementedError):
+        return []
+
+
+def _build_code(full: str, shown: str) -> list[str]:
+    """The project's own code that installing or building it runs: a build backend kept in the project, a build script."""
+    text = _file_text(Path(full) / "pyproject.toml")
+    if not text:
+        return []
+    try:
+        import tomllib
+        data = tomllib.loads(text)
+    except (ValueError, AttributeError):
+        return []
+    out = []
+    system = data.get("build-system") or {}
+    backend = str(system.get("build-backend") or "").split(":")[0]
+    for base in system.get("backend-path") or []:
+        if backend and isinstance(base, str):
+            mod = backend.replace(".", "/")
+            out += [os.path.join(shown, base, mod + ".py"), os.path.join(shown, base, mod, "__init__.py")]
+    tool = data.get("tool") or {}
+    script = ((tool.get("poetry") or {}).get("build") or {})
+    script = script.get("script") if isinstance(script, dict) else script
+    if isinstance(script, str):
+        out.append(os.path.join(shown, script))
+    custom = ((((tool.get("hatch") or {}).get("build") or {}).get("hooks") or {}).get("custom"))
+    if isinstance(custom, dict):
+        out.append(os.path.join(shown, str(custom.get("path") or "hatch_build.py")))
+    return out
+
+
 def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> None:
     """`make build` runs the Makefile's recipe, `npm test` runs package.json's test script, `pip install .` runs setup.py and
     `pytest` runs conftest.py. The command names none of them, so the file is found and read here."""
@@ -770,7 +892,7 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             prog, args = os.path.basename(args[1]), args[2:]
         if prog == "uv" and args[:1] == ["pip"]:
             prog, args = "pip", args[1:]
-        if prog in ("npx", "bunx", "pnpx") and args and not args[0].startswith("-"):
+        if prog in ("npx", "bunx", "pnpx") and args and not args[0].startswith("-") and args[0] != ".":
             prog, args = os.path.basename(args[0]), args[1:]
         if prog in ("make", "gmake"):
             named = [a for a in args if not a.startswith("-") and "=" not in a and a != folder]
@@ -862,6 +984,56 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
         elif prog in ("rake", "invoke", "inv", "fab", "doit"):
             files = [({"rake": "ruby"}.get(prog, "python3"), _abs(n, folder)) for n in
                      {"rake": ("Rakefile", "rakefile", "Rakefile.rb"), "fab": ("fabfile.py",), "doit": ("dodo.py",)}.get(prog, ("tasks.py",))]
+        if prog in ("foreman", "honcho", "overmind", "hivemind") or (prog == "heroku" and args[:1] == ["local"]):
+            steps += [(f"the Procfile's '{m.group(1)}' process", m.group(2))
+                      for m in re.finditer(r"^([\w\-]+):\s*(\S.*)$", _file_text(Path(folder) / "Procfile") or "", re.M)][:8]
+        elif prog == "mise" and args[:1] and args[0] in ("run", "r", "x") and len(args) > 1:
+            for name in ("mise.toml", ".mise.toml", ".config/mise.toml"):
+                try:
+                    import tomllib
+                    task = (tomllib.loads(_file_text(Path(folder) / name) or "").get("tasks") or {}).get(args[1])
+                except (ValueError, AttributeError):
+                    task = None
+                run = task.get("run") if isinstance(task, dict) else task
+                steps += [(f"mise.toml's '{args[1]}' task", x) for x in (run if isinstance(run, list) else [run]) if isinstance(x, str)]
+        elif prog == "lint-staged":
+            try:
+                table = json.loads(_file_text(Path(folder) / "package.json") or "{}").get("lint-staged") or \
+                    json.loads(_file_text(Path(folder) / ".lintstagedrc.json") or _file_text(Path(folder) / ".lintstagedrc") or "{}")
+            except (ValueError, AttributeError):
+                table = {}
+            for value in (table.values() if isinstance(table, dict) else []):
+                steps += [("a lint-staged command", x) for x in (value if isinstance(value, list) else [value]) if isinstance(x, str)]
+        elif prog == "cdk":
+            try:
+                entry = json.loads(_file_text(Path(folder) / "cdk.json") or "{}").get("app")
+            except (ValueError, AttributeError):
+                entry = None
+            steps += [("cdk.json's app command", entry)] if isinstance(entry, str) else []
+        elif prog == "devcontainer":
+            try:
+                data = json.loads(_file_text(Path(folder) / ".devcontainer/devcontainer.json") or _file_text(Path(folder) / ".devcontainer.json") or "{}")
+            except ValueError:
+                data = {}
+            for key in ("initializeCommand", "onCreateCommand", "updateContentCommand", "postCreateCommand", "postStartCommand", "postAttachCommand"):
+                value = data.get(key) if isinstance(data, dict) else None
+                for item in (value.values() if isinstance(value, dict) else [value]):
+                    text = shlex.join(item) if isinstance(item, list) and all(isinstance(x, str) for x in item) else item
+                    steps += [(f"devcontainer.json's {key}", text)] if isinstance(text, str) else []
+        elif prog in ("pip", "pip3") and any(x in ("-r", "--requirement") for x in args):
+            for i, x in enumerate(args[:-1]):
+                if x in ("-r", "--requirement"):
+                    for line in (_file_text(Path(_abs(args[i + 1], folder))) or "").split("\n")[:200]:
+                        line = line.split(" #")[0].strip()
+                        if line.startswith(("-e ", "--editable ", "./", "../", ".", "/")) and not line.startswith("--"):
+                            target = line.split()[-1]
+                            files += [("python3", _abs(os.path.join(target, "setup.py"), folder))]
+                            files += [("", _abs(n, folder)) for n in _build_code(_abs(target, folder), target)]
+                        elif line.startswith("-") or "://" in line:
+                            steps.append(("a line of the requirements file", "pip install " + line))
+        if prog in ("npm", "pnpm", "yarn", "bun") and args[:1] == ["start"] and not steps:
+            files += [("", _abs("server.js", folder))]            # with no start script, npm runs server.js
+        files += _tool_code(prog, args, folder)
         for label, text in steps[:12]:
             _mark(v, label, text)
             sub = shell.analyze(text, SELF, _depth=1)
