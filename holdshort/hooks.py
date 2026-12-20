@@ -66,7 +66,11 @@ class Action:
 
 # ---- turning an app's tool call into an Action -------------------------------------------------
 def _abs(path, cwd: str) -> str:
-    p = Path(str(path)).expanduser()
+    p = Path(str(path))
+    try:
+        p = p.expanduser()
+    except RuntimeError:              # "~nobody/x": no such user, so it is just a name
+        pass
     if not p.is_absolute() and cwd:
         p = Path(cwd) / p
     return str(p)
@@ -238,6 +242,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
                       _info("high" if v.risk == "critical" else v.risk, v.why, v.kinds, v.read_only, scan,
                             destinations=set(v.destinations), critical=v.risk == "critical", learn=learn,
                             packages=sorted(v.packages),
+                            **_trail(cmd, where, v),
                             routine=[h for h, _ in routine]),
                       where, [_abs(p, where) for p in v.paths])
     if low == "apply_patch":
@@ -339,10 +344,148 @@ def _proxy(action: Action, agent: str, session: str, store: Store, policy: Polic
     return proxy, sink
 
 
+def _files(names, where: str) -> list[str]:
+    """Where those files are, so that `./tool`, `tool` and `/tmp/x/tool` name the same file from one command to the next."""
+    out = []
+    for name in names:
+        name = str(name).strip("'\"")
+        name = re.sub(r"^\$(PWD\b|\{PWD\})", lambda m: where or ".", name)
+        name = re.sub(r"^\$(HOME\b|\{HOME\})", "~", name)
+        if not name or name == "-" or name.startswith(("/dev/", "$", "-")) or any(c in name for c in "*?$`"):
+            continue
+        try:
+            path = os.path.normpath(_abs(name, where))
+        except (OSError, ValueError):
+            continue
+        if path not in out:
+            out.append(path)
+    return out[:20]
+
+
+_SPLIT_PARTS = re.compile(r"&&|\|\||[;|\n]")
+_INSTALLS = {"dpkg", "apt", "apt-get", "rpm", "yum", "dnf", "zypper", "installer", "open", "hdiutil", "pip", "pip3", "pipx", "npm",
+             "pnpm", "yarn", "gem", "brew", "msiexec", "source", ".", "regsvr32", "rundll32", "osascript", "launchctl"}
+_MOVES = {"mv", "cp", "install", "ln", "rsync"}
+
+
+_BUILDS = {"runs a project script or build", "runs a script", "installs or changes packages (their install scripts run code)"}
+_OPENS_FINE = {".csv", ".tsv", ".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".json", ".xml", ".log",
+               ".mp3", ".mp4", ".mov", ".wav", ".xlsx", ".docx", ".pptx", ".zip", ".gz", ".tgz"}
+
+
+def _trail(cmd: str, where: str, v: "shell.Verdict") -> dict:
+    """What a shell command leaves behind for the next one to be judged by: the files it downloads, the repositories it
+    clones and where, the files it starts, and each simple command with the files it names. Rough on purpose: it only
+    has to recognise the same file again, so a guess that names too many paths costs nothing."""
+    dirs, parts, clones = [where or ""], [], []
+    for piece in _SPLIT_PARTS.split(cmd)[:16]:
+        try:
+            toks = shlex.split(piece)
+        except ValueError:
+            toks = piece.split()
+        while toks and (toks[0] in ("sudo", "env", "command", "exec", "nohup", "time", "(", "{") or re.fullmatch(r"[A-Za-z_]\w*=.*", toks[0])):
+            toks = toks[1:]
+        if not toks:
+            continue
+        prog, here = os.path.basename(toks[0]), dirs[-1]
+        if prog in ("cd", "pushd") and len(toks) > 1 and toks[1] not in ("-", ""):
+            dirs.append(os.path.normpath(_abs(toks[1], here)))
+            continue
+        files = _files(toks[1:], here)
+        if prog == "open" and files and all(os.path.splitext(f)[1].lower() in _OPENS_FINE for f in files):
+            files = []                                          # a picture or a spreadsheet opens in its viewer; nothing runs
+        parts.append((prog, files))
+        if "clone" in toks[1:4] and prog in ("git", "gh"):
+            plain = [t for t in toks[toks.index("clone") + 1:] if not t.startswith("-")]
+            is_repo = lambda t: shell._repo_id(t) or (prog == "gh" and re.fullmatch(r"[\w.-]+/[\w.-]+", t) and "github.com/" + t)  # noqa: E731
+            at = next((i for i, t in enumerate(plain) if is_repo(t)), None)      # skips the value of a flag: --depth 1 <url>
+            if at is not None:
+                url, rest = plain[at], plain[at + 1:at + 2]
+                folder = rest[0] if rest else re.sub(r"\.git$", "", url.rstrip("/").rsplit("/", 1)[-1].rsplit(":", 1)[-1])
+                clones.append((os.path.normpath(_abs(folder, here)), is_repo(url)))
+    started = v.ran + [f for _, f in v.scripts]
+    every = lambda names: [p for d in dirs[-4:] for p in _files(names, d)]          # noqa: E731
+    return {"fetched": every(v.fetched), "starts": every(started), "parts": parts, "clones": clones, "dirs": dirs[-4:],
+            "builds": bool(started or _BUILDS & set(v.reasons))}
+
+
+def _from_clone(action: Action, store: Store) -> None:
+    """Code from a repository that an earlier command cloned: ask the first time, as for a package nobody has run here."""
+    if not action.info.get("builds"):
+        return
+    inside = lambda p, folder: p == folder or p.startswith(folder.rstrip("/\\") + os.sep)      # noqa: E731
+    places = list(action.info.get("starts") or []) + list(action.info.get("dirs") or [])
+    repos = [repo for folder, repo in store.cloned().items() if any(inside(p, folder) for p in places)]
+    if repos:
+        action.info["packages"] = sorted(set(action.info.get("packages") or []) | {"pkg:git:" + r for r in repos})
+
+
+def _downloaded_earlier(action: Action, store: Store) -> list[str]:
+    """A file that one command downloads and a later command starts is the same trick as `curl | sh`, in two steps.
+    Each step looks routine by itself, so the first leaves a note for the second."""
+    starts = action.info.get("starts") or []
+    if not starts and not action.info.get("parts"):
+        return []
+    try:
+        known = store.fetched()
+        _from_clone(action, store)
+    except Exception:
+        return []
+    if not known:
+        return []
+    hits = [p for p in starts if p in known and p not in (action.info.get("fetched") or [])]
+    verb = "runs"
+    if not hits:
+        hits = [f for prog, files in action.info.get("parts") or [] if prog in _INSTALLS for f in files if f in known]
+        verb = "installs or opens"
+    if hits:
+        src = known[hits[0]].get("from") or ""
+        why = f"{verb} a file that an earlier command downloaded ({os.path.basename(hits[0])}" + (f", from {src})" if src else ")")
+        old = action.info.get("why") or ""
+        if shell.ORDER.get(action.info.get("risk", "low"), 0) < shell.ORDER["high"]:
+            action.info["risk"] = "high"
+        action.info["why"] = why + ("; " + old if old and old != why else "")
+        action.info["kinds"] = set(action.info.get("kinds") or ()) | {"untrusted"}
+        action.info["routine"] = []
+    return hits
+
+
+def _note_downloads(action: Action, store: Store, ran: list[str] = ()) -> None:
+    try:
+        if ran:
+            store.forget_fetched(ran)                 # a person said yes to running it: don't ask about that file again
+        got = action.info.get("fetched") or []
+        if got:
+            hosts = sorted(d.split(":", 1)[-1] for d in (action.info.get("destinations") or ())
+                           if "." in d and not d.startswith(("git:", "pkg:", "email:")))
+            store.add_fetched(got, hosts[0] if hosts else "")
+        if action.info.get("clones"):
+            store.add_cloned(action.info["clones"])
+        moves = [files for prog, files in action.info.get("parts") or [] if prog in _MOVES and len(files) >= 2]
+        known = store.fetched() if moves else {}
+        for files in moves:                           # the same file under a new name or in a new place is still that download
+            for src in [f for f in files[:-1] if f in known]:
+                dest = files[-1]
+                if os.path.isdir(dest) or len(files) > 2:
+                    dest = os.path.join(dest, os.path.basename(src))
+                store.add_fetched([dest], known[src].get("from") or "")
+    except Exception as e:
+        warn(f"couldn't note what was downloaded: {e!r}")
+
+
 def decide(agent: str, action: Action, session: str, interactive: bool, can_ask: bool,
            store: Store, policy: Policy) -> tuple[str, str]:
     """Returns (outcome, text): outcome is 'pass' (policy allows; stay silent), 'approved' (a person said yes in
     Holdshort), 'ask' (let the app put the question to the person at it), or 'deny'."""
+    earlier = _downloaded_earlier(action, store)
+    outcome, text = _decide(agent, action, session, interactive, can_ask, store, policy)
+    if outcome in ("pass", "approved"):
+        _note_downloads(action, store, earlier if outcome == "approved" else ())
+    return outcome, text
+
+
+def _decide(agent: str, action: Action, session: str, interactive: bool, can_ask: bool,
+            store: Store, policy: Policy) -> tuple[str, str]:
     proxy, sink = _proxy(action, agent, session, store, policy)
     pref = str(policy.guard.get("app_prompts", "auto"))
     in_app = can_ask and (pref == "app" or (pref == "auto" and interactive))
@@ -405,8 +548,16 @@ def after(agent: str, action: Action, response, session: str, store: Store, poli
     dests = action.info.get("destinations")
     if dests and "outbound" in proxy.kinds(action.tool):
         store.add_destinations(set(dests), "ran")      # it went ahead, so policy or a person allowed it
+    try:
+        _from_clone(action, store)
+    except Exception:
+        pass
     if action.info.get("packages"):
         store.add_destinations(set(action.info["packages"]), "installed")     # it ran, so next time this package isn't new
+    if action.info.get("fetched") or action.info.get("starts") or action.info.get("clones"):
+        # It ran, so a person or policy allowed it. (When the app asked the question itself, this is where we learn the answer.)
+        known = set(store.fetched()) if action.info.get("starts") else set()
+        _note_downloads(action, store, [p for p in action.info.get("starts") or [] if p in known])
     text = _text(response)
     if not text.strip():
         return None, False

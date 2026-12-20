@@ -1449,7 +1449,7 @@ _GIT_RUNS_KEY = re.compile(
 def _repo_id(url: str) -> str:
     """'https://github.com/owner/name.git' or 'git@github.com:owner/name' -> 'github.com/owner/name'."""
     m = re.match(r"(?:\w+://)?(?:[^@/]+@)?([A-Za-z0-9.\-]+\.[A-Za-z]{2,})[:/]+([\w.\-]+(?:/[\w.\-]+)+?)(?:\.git)?/?$", url)
-    return f"{m.group(1).lower()}/{m.group(2)}" if m else ""
+    return f"{m.group(1).lower()}/{m.group(2).removesuffix('.git')}" if m else ""
 
 
 def _git(rest: list[str], v: Verdict, run: list | None = None) -> None:

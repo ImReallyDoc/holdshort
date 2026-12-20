@@ -653,6 +653,41 @@ class Store:
         finally:
             con.close()
 
+    # ---- files that commands downloaded -----------------------------------
+    FETCHED_DAYS = 7
+
+    def fetched(self) -> dict:
+        """{path: {"ts": when, "from": where}} for files a command saved from the internet and nobody has run yet."""
+        got = self._get("fetched")
+        cutoff = time.time() - self.FETCHED_DAYS * 86400
+        return {k: v for k, v in got.items() if isinstance(v, dict) and v.get("ts", 0) > cutoff} if isinstance(got, dict) else {}
+
+    def add_fetched(self, paths, source: str = "") -> None:
+        if not paths:
+            return
+        got = self.fetched()
+        for path in paths:
+            got[str(path)] = {"ts": time.time(), "from": source}
+        newest = sorted(got.items(), key=lambda kv: kv[1]["ts"])[-300:]
+        self._set("fetched", dict(newest))
+
+    def forget_fetched(self, paths) -> None:
+        got = self.fetched()
+        if any(str(path) in got for path in paths):
+            self._set("fetched", {k: v for k, v in got.items() if k not in {str(path) for path in paths}})
+
+    def cloned(self) -> dict:
+        """{folder: repository} for repositories a command downloaded here."""
+        got = self._get("cloned")
+        return got if isinstance(got, dict) else {}
+
+    def add_cloned(self, pairs) -> None:
+        got = self.cloned()
+        for folder, repo in pairs:
+            got.pop(str(folder), None)
+            got[str(folder)] = str(repo)
+        self._set("cloned", dict(list(got.items())[-200:]))
+
     # ---- canaries --------------------------------------------------------
     def add_canaries(self, values: dict, planted: str) -> None:
         con = self._con()
