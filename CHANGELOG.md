@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.16.0 (2026-12-20)
+
+**A script file is read like the same code typed inline**
+
+`python3 -c "shutil.rmtree(home)"` was refused. The same line saved as `cleanup.py` and run with `python3 cleanup.py` passed, as "runs a script". Only shell scripts were read before running; other languages were searched for a handful of never-routine patterns. Agents do most real work by writing a file and running it, so this was the widest gap left.
+
+- A Python, JavaScript, TypeScript, Ruby, Perl or PHP file is now read before it runs, the way inline code already was. Commands it hands to the shell (`subprocess.run`, `os.system`, `execSync`, backticks) are judged like any command: a script that force-pushes asks, exactly as the force-push would. Deleting the home folder, the current folder or the system is refused in any of these languages.
+- A file that reads key or password files (`~/.ssh`, `.aws/credentials`, `.netrc`, the browser's saved logins) and also has network code asks.
+- It is read whatever starts it: `python3 job.py`, `./job.py`, `uv run job.py`, `poetry run python job.py`, `node job.js`, `bun job.ts`, `deno run -A job.ts`, `tsx job.ts`, `sudo python3 job.py`, inside `bash -c`.
+- A file is not held merely for importing `subprocess` or a network library, as a one-liner is. Read over 1,500 Python files from the standard library and installed packages, none was held.
+- `holdshort prove` shows it as a two-step case: the same file passes when it prints a count and is refused once rewritten to delete the home folder.
+
+Limits: the reading follows what one file spells out. Code spread across several files, built at run time or downloaded by the script is not followed, and neither are the files a test runner loads.
+
 ## 0.15.0 (2026-12-20)
 
 **Strict mode**
