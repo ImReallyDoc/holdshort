@@ -171,14 +171,23 @@ def _read_scripts(v: "shell.Verdict", where: str) -> None:
 _TEMP_DIR = rx(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
 
 
+def _unixy(name, base: str) -> str:
+    """Where a path in a shell command leads. `/tmp/x` means /tmp/x on Windows too: the shells agents use there
+    (Git Bash, WSL) have a /tmp, and joining it onto the project folder would hide it."""
+    name = str(name).strip("'\"")
+    if name.startswith("/"):
+        return re.sub(r"/+", "/", name)
+    return os.path.normpath(_abs(name, base))
+
+
 def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
     """A program started straight out of a temporary folder is something an earlier step left there. If it is a script
     that can be read, it is read like any other. If it is not there yet, or is not text, nobody can say what it does."""
     dirs = [where or ""]
     for m in re.finditer(r"(?:^|&&|\|\||[;\n(])\s*(?:cd|pushd)\s+([^\s;&|)]+)", cmd):       # `cd /tmp && ./helper`
-        dirs.append(os.path.normpath(_abs(m.group(1).strip("'\""), dirs[-1])))
+        dirs.append(_unixy(m.group(1), dirs[-1]))
     for name in v.ran[:6]:
-        found = [os.path.normpath(_abs(str(name).strip("'\""), d)) for d in dirs[-4:]]
+        found = [_unixy(name, d) for d in dirs[-4:]]
         found = [f for f in found if _TEMP_DIR.match(f.replace("\\", "/")) and not (where and _inside(f, os.path.normpath(where)))]
         if not found:
             continue                      # not a temporary folder, or the project itself lives in one
