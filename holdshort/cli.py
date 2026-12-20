@@ -293,7 +293,8 @@ def _add_hooks(strict: bool, only: str | None = None) -> int:
         elif agent == "cursor":
             print("Cursor: Holdshort now checks its shell commands, file changes and MCP calls (beta).")
         else:
-            print("Claude Code: Holdshort now checks its shell commands, file changes and web fetches.")
+            print(f"{AGENTS[agent]}: Holdshort now checks its shell commands, file changes and web fetches."
+                  + ("" if agent == "claude-code" else " (built from the app's hook documentation; not yet run against the app itself)"))
     store._set("hooks_installed", sorted(known))
     return n
 

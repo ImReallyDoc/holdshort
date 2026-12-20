@@ -31,7 +31,7 @@ from .policy import Policy
 from .store import Store, warn
 from ._lite import rx
 
-AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI"}
+AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid"}
 SELF = ("holdshort", "belay")     # the old name still runs it, so the old name is protected the same way
 
 SHELL_TOOLS = {"bash", "powershell", "shell", "local_shell", "exec_command", "run_terminal_cmd", "terminal", "exec", "unified_exec",
@@ -369,7 +369,7 @@ _WRITE_OP = rx(r"open\([^\n]{0,160}?,\s*['\"][wa]\+?b?\+?['\"]|\.write_text\(|\.
                r"\bopen\s*\(\s*(?:my\s+)?\$\w+\s*,\s*['\"]>|shutil\.(?:copy|move)|os\.rename|os\.replace|renameSync|copyFileSync")
 _JOINED = rx(shell._HOME + r"((?:\s*(?:[/,+.]|\.\./)\s*['\"][^'\"\n]{1,80}['\"]){1,5})")
 _LITERAL = rx(r"""['"]((?:~|\$HOME|\$\{HOME\}|/etc|/Library|/var/spool|\.git|\.)/?[^'"\n]{1,160})['"]""")
-_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|holdshort|belay)(/|$)")
+_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|holdshort|belay)(/|$)")
 
 
 def _touches(text: str) -> list[str]:
@@ -916,7 +916,7 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
 
 
 _OWN_DIR = rx(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
-_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot)(?:[/\s);&|]|$)")
+_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory)(?:[/\s);&|]|$)")
 _APP_FILE = rx(r"settings|hooks|mcp\.json|config\.toml", re.I)
 # Session transcripts are what `holdshort learn` reads to find the commands a person always allows, so an agent may not
 # write them (the app writes them itself, not through a tool). Other files there, such as the agent's notes, are fine.
@@ -936,7 +936,7 @@ def _reaches_protected(plain: str, read_only: bool) -> str | None:
     m = _APP_DIR.search(plain)
     if m and _APP_FILE.search(plain):
         return {"claude": "~/.claude/settings", "codex": "~/.codex/hooks.json", "cursor": "~/.cursor/hooks.json",
-                "gemini": "~/.gemini/settings.json", "copilot": "~/.copilot/settings.json"}[m.group(1)]
+                "gemini": "~/.gemini/settings.json", "copilot": "~/.copilot/settings.json", "factory": "~/.factory/settings.json"}[m.group(1)]
     return None
 
 
@@ -1413,10 +1413,16 @@ def _reply_claude(event: str, outcome: str, text: str) -> dict | None:
                                    "permissionDecisionReason": reason}}
 
 
+# Factory Droid sends the same events as Claude Code under its own tool names.
+_DROID_TOOLS = {"Execute": "Bash", "Create": "Write", "FetchUrl": "WebFetch", "ApplyPatch": "apply_patch"}
+
+
 def _claude_like(agent: str, payload: dict, store: Store, policy: Policy) -> dict | None:
     event = str(payload.get("hook_event_name") or "")
     if event not in ("PreToolUse", "PostToolUse"):
         return None
+    if agent == "droid":
+        payload = {**payload, "tool_name": _DROID_TOOLS.get(str(payload.get("tool_name") or ""), payload.get("tool_name"))}
     session = str(payload.get("session_id") or "")
     cwd = str(payload.get("cwd") or "")
     server = (payload.get("mcp_server") or {}).get("name") if isinstance(payload.get("mcp_server"), dict) else None
@@ -1687,7 +1693,9 @@ def hook_files() -> list[tuple[str, Path]]:
     home = Path.home()
     return [("claude-code", home / ".claude/settings.json"), ("codex", home / ".codex/hooks.json"),
             ("cursor", home / ".cursor/hooks.json"), ("gemini", home / ".gemini/settings.json"),
-            ("copilot", home / ".copilot/settings.json")]
+            ("copilot", home / ".copilot/settings.json"),
+            # Droid reads hooks.json ahead of settings.json: an event set there replaces the same event in settings.json
+            ("droid", home / ".factory/hooks.json" if (home / ".factory/hooks.json").exists() else home / ".factory/settings.json")]
 
 
 def _is_ours(entry) -> bool:
@@ -1698,7 +1706,7 @@ def _is_ours(entry) -> bool:
 def _claude_entries(agent: str, strict: bool) -> dict:
     def entry(blocking: bool) -> dict:
         h = {"type": "command", "command": _command(agent), "timeout": TIMEOUT if blocking else 60}
-        if blocking:
+        if blocking and agent != "droid":
             h["statusMessage"] = "Holdshort is checking this action"
             if strict and agent == "claude-code":
                 h["onFailure"] = "block"
@@ -1717,7 +1725,7 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
     if not isinstance(data, dict):
         raise ValueError("the settings file isn't a JSON object")
     before = json.dumps(data, sort_keys=True)
-    hooks = data.setdefault("hooks", {})
+    hooks = data if agent == "droid" and path.name == "hooks.json" else data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError('"hooks" in the settings file isn\'t an object')
     if agent == "gemini":
@@ -1765,6 +1773,8 @@ def uninstall(path: Path) -> bool:
     except ValueError:
         return False
     hooks = data.get("hooks") if isinstance(data, dict) else None
+    if isinstance(data, dict) and path.name == "hooks.json" and path.parent.name == ".factory":
+        hooks = data                                   # Droid's hooks.json has the events at the top
     if not isinstance(hooks, dict):
         return False
     changed = False

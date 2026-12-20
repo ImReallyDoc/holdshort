@@ -126,6 +126,7 @@ PROTECTED_MARKERS = [
     "/.config/zed/settings.json", "/.continue/config", "/etc/holdshort/",
     "/.codex/hooks.json", "/.codex/config.toml", "/.cursor/hooks.json", "/etc/codex/", "/etc/cursor/",
     "/.gemini/settings.json", "/.copilot/settings.json", "/.copilot/hooks/", "/etc/gemini-cli/", "/etc/github-copilot/",
+    "/.factory/settings.json", "/.factory/settings.local.json", "/.factory/hooks.json",
     "/library/application support/holdshort/", "/programdata/holdshort/",
 ]
 

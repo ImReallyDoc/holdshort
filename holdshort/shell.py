@@ -355,7 +355,7 @@ _SECRET_HUNT = rx(r"AKIA|ghp_|gho_|github_pat|sk-|xox[bap]|BEGIN[^|;&]{0,20}PRIV
 _HISTORY_FILE = rx(r"\.(zsh_history|bash_history|zhistory|python_history|node_repl_history|psql_history|mysql_history|sqlite_history|"
                            r"rediscli_history|irb_history|pry_history|lesshst|viminfo)\b|fish_history\b")
 RUN_FROM_REGISTRY = {"npx", "bunx", "uvx", "pnpx"}
-AI_APPS = {"claude", "codex", "gemini", "cursor-agent", "copilot"}
+AI_APPS = {"claude", "codex", "gemini", "cursor-agent", "copilot", "droid"}
 # AI tools that can run commands and that Holdshort has no check inside
 OTHER_AI = {"aider", "interpreter", "open-interpreter", "sgpt", "goose", "opencode", "amp", "cline", "crush", "q", "plandex", "gptme"}
 _AI_AUTO = rx(r"(^|\s)(--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo|-y|--yes|--yes-always|"
