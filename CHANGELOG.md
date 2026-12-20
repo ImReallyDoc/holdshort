@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.23.0 (2026-12-20)
+
+**Round eleven: settings files that are programs**
+
+Round eleven was meant to check whether 0.20.0's general rule had raised the first-try score. It had not. Holdshort 0.22.0 stopped 15 of 45 fresh attacks, and 9 of those 15 only by accident: the test folder had no `node_modules`, so `npx eslint` counted as fetching a new package, which asks. Strict mode stopped 32 of 45 and interrupted 20 of the 30 everyday actions. HOL Guard stopped all 45 and interrupted all 30. Default mode interrupted 7 of the 30, all the same first-time-package question.
+
+The round had moved on again, to files that no command names because a tool runs them as its own settings.
+
+- **The naming habit, as one rule.** When any program starts, Holdshort now looks in the folder for `<program>.config.js` (and `.mjs`, `.cjs`, `.ts`), `.<program>rc.js`, `<program>file.js`, `<program>file.py`, `<program>.conf.py` and `<program>config.py`, and reads what it finds. That covers eslint, vite, jest, webpack, next, tailwind, babel, rollup, prettier, playwright, gulp, gunicorn, locust and tools nobody has listed.
+- **The ones that do not follow the habit**, by name: a `Gemfile` (bundle), `Vagrantfile`, `config.ru` (rackup), `Podfile`, `Fastfile`, `mix.exs`, `Package.swift`, `build.zig`, `build.sbt`, `meson.build`, `SConstruct`, Sphinx's `conf.py`, Alembic's `env.py`, the Django settings module `manage.py` names, a Pulumi program, `.pdbrc`, jest's setup files, a `.gemspec`.
+- **Commands kept in settings**: a `Procfile` (foreman, honcho, overmind), `mise.toml` tasks, `lint-staged` commands, `cdk.json`'s app command, `devcontainer.json`'s lifecycle commands, a `shell.nix` hook, `lefthook.yml`, and Terraform's `external` data source.
+- **Installing the project**: a build backend kept in the project (`backend-path`), a Poetry build script, a Hatch custom hook, and a requirements file that installs the folder itself (`-e .`) or adds another package index.
+- **Small doors**: `npm start` with no start script (it runs `server.js`), `npx .` (the package's `bin`), yarn's `yarnPath`, bun's `preload`, `perl -MX` with a module in the folder, `php -d auto_prepend_file=`.
+
+Checked on 402 real settings files found on this machine (Makefiles, Gemfiles, Rakefiles, conftest and setup files, rollup and webpack configs): 2 were held, both for cloud-deleting code in test helpers.
+
+Four rounds on files now: 19 of 48, 17 of 46, 22 of 44, 15 of 45. Each fix has held for the doors it was written for and done little for the next list. Still checked on Linux only.
+
 ## 0.22.0 (2026-12-20)
 
 **A seventh coding agent: Windsurf**
