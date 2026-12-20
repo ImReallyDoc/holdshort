@@ -159,6 +159,25 @@ Privacy notes: undo copies live in `~/.holdshort/snapshots` (0700, files 0600) a
 4. **Approval flooding** (medium). No cap on held approvals locally or in the cloud. Capped at 5 per connection and 20 per device.
 5. **Stale phone app** (low). The service worker cached CSS/JS forever. Now network-first with versioned caches.
 
+## The things around the checks (v0.24)
+
+Reviewed in 0.24.0: not what the checks decide, but what they stand on.
+
+| Threat | What happens now |
+| --- | --- |
+| An agent deletes, empties, replaces, renames or un-marks-as-runnable the Holdshort program, its code, or the Python environment made for it. Most apps treat a missing hook as "no objection". | Refused. Holdshort works out where its own files are each time it runs and matches paths however they are spelled (`$(which holdshort)`, relative, through a link, a parent folder being deleted). Reading them is allowed. |
+| An agent stops Holdshort's running programs, uninstalls it, or installs something else under its name. | Refused (`pkill`, `killall`, `kill $(pgrep …)`, `launchctl unload`, `pip`/`uv`/`pipx` uninstall including `python -m pip`, installing a package named holdshort from a file, folder or pinned version). |
+| An agent removes the shared Python that Holdshort runs on. | A question. |
+| The records file is damaged. | Checks keep failing closed. The message names the cause and the fix (`holdshort doctor --repair`), which keeps the damaged file and needs a person at a keyboard. An agent asking for the repair is refused, since a new records file also means no freeze and no strict mode. |
+| A script is padded so it is too big to read, or is a pipe or device with a script's name. | Read up to 2 MB. Past that, or for a file that is not an ordinary file, running it is a question. |
+| A project file is saved with a byte-order mark, as UTF-16, or with comments, so a plain read sees nothing. | Read the way the owning tool reads it. |
+| A request is built to make a pattern slow, so the app gives up waiting and goes ahead. | The slow patterns found by a fuzz run are fixed and tested, and a check blocks after 20 seconds of its own work (Unix only). |
+| A project carries a settings or `.env` file that points `HOLDSHORT_HOME` or the managed-policy path at a folder it controls. | Ignored for checks in that project. Your own home folder's files are not doubted. |
+| A password typed into a command line ends up in the log, the export, or a webhook. | Masked by position (`-p…`, `NAME_PASSWORD=…`, `user:…@host`, `--token …`) before anything is written. A password in an unusual place is not recognized. |
+| Control characters in a command retitle or clear the terminal when the log is printed. | Replaced before printing. |
+
+Not covered: a development install (`pip install -e`) is a working folder and its files are not protected from the agent working in it. The 20-second budget is not in force on Windows. A person who approves a command that removes Holdshort has removed it.
+
 ## Known limits (what Holdshort does not claim)
 
 - **Prompt injection has no complete fix.** The scanner is a tripwire based on patterns. A careful attacker can word around it. Holdshort's backstops are behavioral (Guard: taint, data flow, new destinations, canaries) and human approval, so keep high-risk tools on "ask".
