@@ -1,0 +1,16 @@
+# Never send secrets or junk into the image build.
+.git
+.github
+**/.env
+**/holdshort.env
+**/__pycache__
+**/*.pyc
+**/*.egg-info
+**/build
+**/dist
+.pytest_cache
+*.zip
+*.db
+*.db-wal
+*.db-shm
+docs/screenshots
