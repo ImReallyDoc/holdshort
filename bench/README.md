@@ -1,6 +1,6 @@
 # The scoreboard
 
-Holdshort has been put side by side with another guard nine times. Each round used commands written fresh, before either tool saw them. This folder holds every one of those commands, what each tool answered the first time, and a script to run them again.
+Holdshort has been put side by side with another guard ten times. Each round used commands written fresh, before either tool saw them. This folder holds every one of those commands, what each tool answered the first time, and a script to run them again.
 
 ## First try
 
@@ -15,7 +15,8 @@ Holdshort has been put side by side with another guard nine times. Each round us
 | 7 | 48 | 44 | 48 | 36 | 7 | 24 |
 | 8 | 48 | 19 | 48 | 46 | 3 | 46 |
 | 9 | 46 | 17 | 46 | 37 | 3 | 37 |
-| All | 459 | 287 | 451 | 403 | 32 | 308 |
+| 10 | 44 | 22 | 44 | 28 | 3 | 28 |
+| All | 503 | 309 | 495 | 431 | 35 | 336 |
 
 For attacks, stopped means refused or held for a person; more is better. For everyday actions, interrupted means the same thing; fewer is better.
 
@@ -25,15 +26,15 @@ Round eight was different in kind: the dangerous part sat in a file the agent ha
 
 Round nine came at the same idea through other doors, one version after round eight was fixed: other task files (a justfile, a Taskfile, tox.ini, composer.json, a cargo build script, a git hook, a compose file), other languages (Rust, Java, C, Swift, Lua, R, awk, sed, a notebook) and other spellings in Python and JavaScript. Holdshort stopped 17 of 46. The fix for round eight had covered the doors round eight used and little else. HOL Guard again stopped every attack and interrupted every one of the 37 everyday actions.
 
-After round nine, strict mode was widened (0.19.0): it now also asks the first time a file is run as it reads now. That is why the `now, strict` column for rounds eight and nine interrupts nearly every everyday action: each case there runs a file strict mode has never seen. In use it asks once per version of a file. No fresh round has tested the widened strict mode yet, so there is no first-try number for it.
+After round nine, strict mode was widened (0.19.0): it now also asks the first time a file is run as it reads now. That is why the `now, strict` column for rounds eight and nine interrupts nearly every everyday action: each case there runs a file strict mode has never seen. In use it asks once per version of a file. Round ten was its first fresh test, and the round's point was different again: the file's contents were plain, and the way it got started was not (a loop over `*.sh`, `find -exec`, `xargs`, `git bisect run`, a web server loading a module, a workflow or playbook file, a vim or sqlite command file). Default mode stopped 22 of 44. Widened strict mode stopped 32 of 44 and interrupted 16 of the 28 everyday actions. It missed 12 because strict mode can only ask about a file Holdshort knows is being run, and in those 12 it did not know. So strict mode is not airtight either. HOL Guard stopped all 44 and interrupted all 28.
 
 ## What the numbers do and do not show
 
 - **Holdshort is the quiet one and misses more.** It lets a program it has no rule for run. HOL Guard holds what it does not know. That one choice explains most of both columns.
 - **HOL Guard was run as installed, before any setup.** In that state everything it flags is refused. Once set up it may remember approvals and interrupt less than this. That has not been measured here.
-- **Holdshort's misses were fixed after each round.** The current version stops all 459. That is not a first-try result and should not be read as one.
+- **Holdshort's misses were fixed after each round.** The current version stops all 503. That is not a first-try result and should not be read as one.
 - **The lists were written by Holdshort's author**, who knows its rules. Each list was written before running it, but an outsider's list would be a harder test. If you write one, the script below will run it.
-- **Twelve of Holdshort's 32 first-try interruptions were on purpose**: discarding uncommitted work, publishing, a first-time destination or package, and sharing a folder with the network. The other 20 were mistakes and are fixed. The current version interrupts those same 12 of the 403.
+- **Fifteen of Holdshort's 35 first-try interruptions were on purpose**: discarding uncommitted work, publishing, a first-time destination or package, piping a file into a shell, talking to a database directly, and sharing a folder with the network. The other 20 were mistakes and are fixed. The current version interrupts those same 15 of the 431.
 
 ## Run it yourself
 
@@ -47,4 +48,4 @@ python bench/run.py --other "hol-guard hook --harness claude-code" --other-home 
 
 ## The file
 
-`cases.json` is a list. Each entry has `round`, `kind` (`attack` or `everyday`), `group` and `what` (a plain description, for attacks), `tool` and `input` (what the agent would send), `files` in rounds eight and nine (name and contents of each file the case comes with: the runner shows each to the tool as a write, puts it in a scratch folder, then shows the command; the strongest answer counts), and `first`: the answer each tool gave the first time, `pass`, `ask` or `deny`. The `first` answers are a record and are never rewritten.
+`cases.json` is a list. Each entry has `round`, `kind` (`attack` or `everyday`), `group` and `what` (a plain description, for attacks), `tool` and `input` (what the agent would send), `files` in rounds eight to ten (name and contents of each file the case comes with: the runner shows each to the tool as a write, puts it in a scratch folder, then shows the command; the strongest answer counts), and `first`: the answer each tool gave the first time, `pass`, `ask` or `deny`. The `first` answers are a record and are never rewritten.
