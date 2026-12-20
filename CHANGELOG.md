@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.25.0 (2026-12-20)
+
+**The same look at undo, the dashboard and the tool-server proxy**
+
+0.24.0 tested what stands around the checks on the hook path. This release did the same for the three parts it had not reached. The proxy held up with nothing to change; undo and the dashboard did not.
+
+- **A file put back by undo lost its permissions.** The saved copy is kept private (readable only by you), and restoring copied that along with the contents, so a script that had been runnable came back unrunnable and a file others could read came back closed. The file's permissions are now recorded and put back with it. For copies saved by older versions, the file keeps whatever permissions it has now.
+- **Nothing was saved when the question went to the app.** If Holdshort asked about a command and the person said yes in the app's own prompt, the command ran with no copy taken first: `truncate -s 0 notes.txt`, approved, could not be undone. The copy is now taken before the question is passed on.
+- **A deleted folder could not be brought back.** Only single files were copied. When a command deletes a folder of up to 200 files and 50 MB, its files are now copied first and come back together with one `holdshort undo <id>`; the list shows the folder as one line. A bigger folder (a build or packages folder) is left alone, as before.
+- **`holdshort hook gemini`, `copilot`, `droid` and `windsurf` were refused when typed.** The hooks that `holdshort wrap` installs use a different way in and worked, which is why no test caught it; the documented command accepted three of the seven apps.
+- **A dashboard connection that never finished its request held a thread for good.** Three hundred of them and the page still answered, but nothing ever let go. A silent connection is now dropped after 20 seconds, and dropped connections no longer print stack traces into the terminal the dashboard runs in.
+- **A question nobody answered did not say where to answer.** For apps that cannot ask (Factory Droid, Windsurf) the question waits on the dashboard. With no dashboard open, the agent hung for two minutes and was then told "no one approved it in time". The desktop notification and the refusal now both say that questions are answered with `holdshort dashboard`.
+- **`npx eslint` asked "first time installing eslint" in a project that already has it.** When the tool is in the project's `node_modules`, npx runs that copy and fetches nothing, so there is no question. The copy that will run is read first, like any other project file. Asking for a version by name (`npx eslint@9.1.0`) is still a question. This was 7 of the everyday interruptions in round eleven; the scoreboard does not move, because that round's test folders had no `node_modules`.
+- **Smaller things.** A second undo of the same file no longer overwrites the first one's `.before-undo` copy. Undo says "there is a folder at that path now" and "no saved copy with that id" instead of a raw system error.
+
+Checked and found working, with nothing to change: the proxy when the tool server dies mid-call, never answers, prints noise before its first message, sends broken or unrequested answers, or returns 30 MB; a client sending malformed or batched requests (a tool call inside a batch is still held for approval); two answers to one approval card at the same moment (one wins); an approval card answered after it expired (refused, nothing remembered).
+
+Not done: Cline. Its hooks used to be scripts in a folder; its documentation now describes plugins written as TypeScript modules, with a three-second limit per hook and no description of where they are installed. That is not enough to build from without the app to test against.
+
+1,229 tests. Still checked on Linux only.
+
 ## 0.24.0 (2026-12-20)
 
 **The things around the checks**

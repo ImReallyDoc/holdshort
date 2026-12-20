@@ -166,7 +166,7 @@ Most of what a coding agent does never touches an MCP server: it runs terminal c
 - A person decides on `git push`, `curl -d`, `rm -rf src`, `sudo`, `terraform apply`, anything touching `.env` or SSH keys.
 - `rm -rf ~`, `curl ... | sh`, reverse shells and attempts to switch Holdshort off are refused.
 - Holdshort reads the command itself, through `sudo`, `bash -c`, `$( )`, pipes, here-documents and quoting tricks, and **reads a script file before it runs**.
-- File changes and single-file deletes can be undone with `holdshort undo`, one file at a time or a whole agent session at once (`holdshort undo --session`): every file goes back to how it was before that session first touched it. Files the session created are listed and left alone; Holdshort never deletes.
+- File changes, single-file deletes and deletes of small folders (up to 200 files and 50 MB) can be undone with `holdshort undo`, one file at a time or a whole agent session at once (`holdshort undo --session`): every file goes back to how it was before that session first touched it. Files the session created are listed and left alone; Holdshort never deletes.
 - If nobody is at the terminal, the question goes to the dashboard or your phone.
 
 Details, per-app behavior and limits: **[docs/CODING_AGENTS.md](docs/CODING_AGENTS.md)**.
