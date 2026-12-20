@@ -15,6 +15,10 @@ Until now every shell command was judged alone. `curl … | sh` was refused, and
 - The note does not depend on the ten minutes of extra care that follow outside content, or on the app reporting back that the command ran.
 - `holdshort prove` shows both as two-step attacks, next to the two it already had.
 
+**A commit hook from a repository nobody here has used**
+
+The other round-six case left open. A `.pre-commit-config.yaml` names repositories, and pre-commit fetches each one and runs its code at the next commit without asking. Writing that file with a file tool now asks the first time for each repository it names, the same first-time question as for a package or a clone. The hook repositories nearly every project uses (`pre-commit`, `psf`, `astral-sh`, `PyCQA` and a dozen more) and `repo: local` do not ask. After a yes, that repository is known. `holdshort prove` runs 306 attacks now.
+
 Limits, stated plainly: only downloads made by a shell command are noted, not a file the agent wrote with its file tool from text it fetched. A file unpacked from a downloaded archive is not followed. Folders are followed through `cd` within one command, roughly.
 
 **Fixes**
@@ -22,6 +26,8 @@ Limits, stated plainly: only downloads made by a shell command are noted, not a 
 - A path that names a user who does not exist (`~nobody/x`) made the check stop with an error instead of an answer. The command was refused, which is the safe side, but with no reason given. It is judged like any other path now.
 - The same repository written as `…/name.git` and as `…/name` counted as two different repositories, so the first-time question could come twice. They are one now.
 - The attack test's columns line up for long group names.
+- **The website answered before reading what was posted.** A page that sends you to "confirm it's you" replied without reading the form, and on Windows that can reset the connection and lose the reply. It failed once in the Windows test run. Every early answer now reads the posted body first.
+- The sample output in the README was two versions old.
 
 ## 0.12.0 (2026-12-19)
 
