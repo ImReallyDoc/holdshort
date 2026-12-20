@@ -51,6 +51,10 @@ Holdshort never makes the app more permissive. When your policy allows an action
 
 Text that is only data is left alone: a commit message or a search pattern that mentions `rm -rf` is not a command.
 
+### One command downloads, a later one runs
+
+Holdshort also remembers across commands. A file that a shell command saved from the internet is noted with where it came from, and the command that later runs, installs or opens it is held: "runs a file that an earlier command downloaded (install.sh, from x.example)". The same goes for a repository cloned in one command and built or run in the next, which asks the first time for that repository. Moving or copying the file carries the note; reading it or unpacking it does not ask; after one yes the file is not asked about again.
+
 ### What comes back is checked too
 
 After a tool runs, Holdshort scans the result (a file's contents, a command's output, a web page) for hidden instructions. If it finds any, the AI is warned not to follow them, and for the next ten minutes anything that sends, deletes or carries high risk goes to a person. Holdshort also remembers what was read (as hashes only), so text copied from a file into an outgoing request is noticed.
@@ -131,6 +135,7 @@ Otherwise it stays silent and the app asks as usual. Turning it on needs a perso
 
 - **Pattern matching is not a sandbox.** A command spelled in a way Holdshort doesn't know is treated as "runs an unknown program": allowed and logged by default. Glob characters or variables can hide a file name (`~/.cl*/settings.json`).
 - **Looking through other programs is a list, not a proof.** Holdshort knows how about ninety runners, wrappers, editors and tools start a command. A tool it has no rule for, given a command in a way it doesn't know, is still "runs an unknown program". In two side-by-side rounds in December 2026 it stopped 54 of 65 and then 57 of 74 fresh attack commands on first try; the misses were fixed, and a new list would find more.
+- **Downloads are followed only so far.** A file the agent writes with its file tool from text it fetched, and a file unpacked from a downloaded archive, are not noted as downloads.
 - **PowerShell is understood less deeply than sh and bash.** The common dangers are recognized; the parsing is built for Unix shells.
 - **Code other than shell scripts is not read in depth.** `python script.py` is judged as "runs a script" unless the file contains one of the never-routine patterns.
 - **Undo covers files.** Edits, overwrites and single-file deletes are kept. A deleted folder is not.

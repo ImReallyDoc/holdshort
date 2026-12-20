@@ -229,3 +229,11 @@ Not covered: a tool with no rule, a command assembled at run time, and anything 
 | Through the gateway, a server's question to the client (folder roots, sampling, elicitation) was dropped and the call hung. | Those capabilities are not promised to the server; any such question is answered with an error at once. |
 
 **Known limits after this review:** the gateway does not relay progress or log notifications; creating a brand-new file can't be undone with `holdshort undo`; Holdshort has not been run inside a real Claude Desktop, Cursor or VS Code session by anyone but its tests.
+
+## Two commands that are one attack (v0.13)
+
+An agent rarely writes `curl … | sh`. It downloads in one step and runs in the next, and each step alone is something developers do all day. A check that reads one command at a time passes both.
+
+Holdshort keeps a note of every file a shell command saves from the internet, and of every repository one clones and the folder it lands in. A later command that starts, installs or opens such a file is held and says where the file came from. A later command that builds or runs code inside such a clone asks the first time for that repository. Moving or copying the file carries the note along; reading the file or unpacking it does not trigger it; one yes from a person clears it.
+
+What this does not cover: a file written by the agent's own file tool from text it fetched, a file unpacked from a downloaded archive, and a download made by a program Holdshort has no rule for. Those remain single commands judged alone.
