@@ -55,7 +55,8 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     echo "already running: left to the other one" >> "$LOG"; exit 0
   fi
 fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+trap 'rmdir "$LOCK" 2>/dev/null; echo "pid $$: done" >> "$LOG"' EXIT
+echo "pid $$: has the lock" >> "$LOG"
 
 HAVE="$(installed)"
 was_set_up() {                             # this app's marker, or (installs from before 0.26) an AI app whose settings point here
