@@ -132,3 +132,59 @@ def test_a_mac_without_a_new_enough_python_is_told_so(app, tmp_path):
     run = subprocess.run(["/bin/bash", str(tmp_path / "MacOS/Holdshort")], env=env, capture_output=True, text=True, timeout=60)
     assert run.returncode == 1 and "needs Python 3.11 or newer" in run.stdout
     assert not (tmp_path / ".holdshort/app").exists()
+
+
+def test_an_install_whose_python_was_removed_is_repaired_by_opening_the_app(app, tmp_path):
+    """A Homebrew update can remove the Python that Holdshort was installed with. Every hook then fails to start and the AI
+    apps run unchecked. Before 0.26, opening the app again asked the first-time question and then failed."""
+    port = free_port()
+    try:
+        assert launch(app, tmp_path, "yes", port).returncode == 0
+        stop(tmp_path)
+        hooked = (tmp_path / ".claude/settings.json").read_text() if (tmp_path / ".claude/settings.json").exists() else ""
+        for name in ("python", "python3"):
+            link = tmp_path / ".holdshort/app/bin" / name
+            if link.is_symlink() or link.exists():
+                link.unlink()
+                link.symlink_to("/opt/gone/python3.12")
+        for marker in (True, False):                      # with this version's marker, and as an install from before it
+            if not marker:
+                (tmp_path / ".holdshort/app-set-up").unlink()
+                (tmp_path / ".claude").mkdir(exist_ok=True)
+                (tmp_path / ".claude/settings.json").write_text(
+                    hooked or json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command":
+                                          f'"{tmp_path}/.holdshort/app/bin/python" -P -m holdshort hook claude-code'}]}]}}))
+                for name in ("python", "python3"):
+                    link = tmp_path / ".holdshort/app/bin" / name
+                    link.unlink()
+                    link.symlink_to("/opt/gone/python3.12")
+            run = launch(app, tmp_path, "no", port)       # "no": the first-time question must not be what stands in the way
+            assert run.returncode == 0 and "ASK:" not in run.stdout and "has been repaired" in run.stdout, run.stdout
+            py = tmp_path / ".holdshort/app/bin/python"
+            now = subprocess.run([str(py), "-P", "-c", "import holdshort; print(holdshort.__version__)"], capture_output=True, text=True,
+                                 cwd=str(tmp_path)).stdout.strip()
+            assert now == (app / "Contents/Resources/version").read_text().strip()
+            stop(tmp_path)
+    finally:
+        stop(tmp_path)
+
+
+def test_opening_it_twice_at_once_does_not_end_in_an_error_window(app, tmp_path):
+    port = free_port()
+    try:
+        assert launch(app, tmp_path, "yes", port).returncode == 0
+        stop(tmp_path)
+        py = tmp_path / ".holdshort/app/bin/python"
+        init = Path(subprocess.run([str(py), "-P", "-c", "import holdshort; print(holdshort.__file__)"], capture_output=True, text=True,
+                                   cwd=str(tmp_path)).stdout.strip())
+        init.write_text(init.read_text().replace('__version__ = "', '__version__ = "0.0.1-was-'))
+        env = {"HOME": str(tmp_path), "PATH": os.path.dirname(sys.executable) + ":/usr/local/bin:/usr/bin:/bin",
+               "HOLDSHORT_APP_TEST": "no", "HOLDSHORT_APP_PORT": str(port)}
+        both = [subprocess.Popen([str(app / "Contents/MacOS/Holdshort")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                 cwd=str(tmp_path)) for _ in range(2)]
+        said = [p.communicate(timeout=180)[0] for p in both]
+        assert [p.returncode for p in both] == [0, 0] and "couldn't be updated" not in "".join(said)
+        assert "already running" in (tmp_path / ".holdshort/app.log").read_text()
+        assert not (tmp_path / ".holdshort/app.lock").exists()            # and the lock is not left behind
+    finally:
+        stop(tmp_path)

@@ -810,3 +810,23 @@ def test_a_posted_body_is_read_before_an_early_answer_is_sent():
     asyncio.run(SecurityHeaders(answers_early, https=False, origin="http://x")(
         {"type": "http", "method": "GET", "path": "/", "headers": []}, receive, send))
     assert order == ["http.response.start", "http.response.body"]                  # nothing was posted: nothing to wait for
+
+
+def test_addresses_and_answers_that_make_no_sense_are_refused_not_crashed_on(cloud):
+    url, app, st = cloud()
+    b = Browser(url)
+    b.signup()
+    # a twenty-digit id is a valid address; asking the database about it used to be a server error
+    assert b.get("/app/devices/99999999999999999999")[0] == 404
+    b.get("/app/approvals")
+    for body in (b"{", b"[]", b'{"decision": "approve", "minutes": "soon"}', b'"x"'):
+        r = urllib.request.Request(url + "/app/approvals/99999999999999999999/decide", data=body, method="POST",
+                                   headers={"Content-Type": "application/json", "X-CSRF": b.csrf})
+        try:
+            status = b.op.open(r).status
+        except urllib.error.HTTPError as e:
+            status = e.code
+        assert status == 400, (body, status)
+    r = urllib.request.Request(url + "/app/approvals/99999999999999999999/decide", data=b'{"decision": "approve"}', method="POST",
+                               headers={"Content-Type": "application/json", "X-CSRF": b.csrf})
+    assert json.loads(b.op.open(r).read()) == {"ok": False}
