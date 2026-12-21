@@ -2068,22 +2068,51 @@ class _TooLong(BaseException):
     """Raised inside whatever is running when a check has used up its budget (not an Exception, so nothing swallows it)."""
 
 
+_USE_TIMER = True        # a test turns this off to run the fallback that Windows uses
+_watch_stop = threading.Event()
+_watch_late = threading.Event()
+
+
 def _arm(seconds: float = 0) -> None:
     """Start the clock on this check. It counts the time this program spends working, so waiting for a person to answer
     an approval card does not run it down. Without it, a request built to be slow to read would hang the app, and some
-    apps go ahead with the action when a hook takes too long."""
+    apps go ahead with the action when a hook takes too long.
+
+    On macOS and Linux a timer interrupts the work wherever it is, inside a single slow pattern included. Windows has no
+    such timer; there a second thread watches the clock and interrupts the main one, which takes effect between two
+    steps of the work and not in the middle of one pattern."""
+    budget = seconds or CHECK_BUDGET
+    _watch_late.clear()
     try:
         import signal
+        if not _USE_TIMER:
+            raise AttributeError
 
         def late(*_):
             raise _TooLong()
         signal.signal(signal.SIGVTALRM, late)
-        signal.setitimer(signal.ITIMER_VIRTUAL, seconds or CHECK_BUDGET, 1.0)      # again every second, in case one is caught on the way
+        signal.setitimer(signal.ITIMER_VIRTUAL, budget, 1.0)      # again every second, in case one is caught on the way
+        return
     except (ImportError, AttributeError, ValueError, OSError):
-        pass        # Windows has no such timer, and a test may call this from a side thread
+        pass
+    if threading.current_thread() is not threading.main_thread():
+        return                  # a test calling this from a side thread: there is no main thread of ours to interrupt
+    global _watch_stop
+    _watch_stop.set()                       # an earlier check's watcher, if this process made one, is done
+    _watch_stop = threading.Event()
+
+    def watch(stop=_watch_stop, start=time.process_time()):
+        import _thread
+        while not stop.wait(0.25):
+            if time.process_time() - start > budget:
+                _watch_late.set()
+                _thread.interrupt_main()
+                return
+    threading.Thread(target=watch, daemon=True).start()
 
 
 def _disarm() -> None:
+    _watch_stop.set()
     try:
         import signal
         signal.setitimer(signal.ITIMER_VIRTUAL, 0)
@@ -2174,8 +2203,12 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
             stdout.flush()
         _maybe_sync()
         return 0
-    except (Exception, _TooLong) as e:  # fail closed: a broken safety check must not wave the action through
+    except (Exception, _TooLong, KeyboardInterrupt) as e:  # fail closed: a broken safety check must not wave the action through
         _disarm()
+        if isinstance(e, KeyboardInterrupt):
+            if not _watch_late.is_set():
+                raise                       # a person pressed Ctrl+C
+            e = _TooLong()                  # the clock-watching thread did (the Windows way; see _arm)
         if not blocks(agent, payload):
             print(f"Holdshort couldn't look at this result ({e!r}).", file=stderr)
             if agent in ("cursor", "gemini"):
