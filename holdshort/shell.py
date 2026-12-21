@@ -651,7 +651,24 @@ def _split(text: str, pipes: bool = False) -> list:
     return kept if pipes else [p for p, _ in kept]
 
 
+# A Windows path such as C:\Users\me\job.py, or \\server\share\x. In PowerShell and cmd the backslashes are literal, but
+# read the shell way they are escapes and the path comes out as "C:Usersmejob.py": then the file is never found, so never
+# read, and a path Holdshort protects is never recognized. Windows takes forward slashes too, so they are swapped in.
+_WIN_PATH = re.compile(r"""(?<![\w\\/])(?:[A-Za-z]:\\|\\\\[\w.$-]+\\)[^\s'"`|;&<>]*""")
+
+
+_WIN_QUOTED = re.compile(r"""(["'])((?:[A-Za-z]:\\|\\\\[\w.$-]+\\)[^"'\n]*)\1""")    # "C:\Program Files\x"
+
+
+def _win_paths(part: str) -> str:
+    if "\\" not in part:
+        return part
+    part = _WIN_QUOTED.sub(lambda m: m.group(1) + m.group(2).replace("\\", "/") + m.group(1), part)
+    return _WIN_PATH.sub(lambda m: m.group(0).replace("\\", "/"), part)
+
+
 def _tokens(part: str) -> list[str]:
+    part = _win_paths(part)
     try:
         return shlex.split(part, comments=True, posix=True)
     except ValueError:

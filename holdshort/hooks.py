@@ -1083,7 +1083,7 @@ def _project_files(cmd: str, where: str, v: "shell.Verdict", depth: int = 0) -> 
             _read_scripts(v, folder, before)
 
 
-_TEMP_DIR = rx(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
+_TEMP_DIR = rx(r"^(/private)?/(tmp|var/tmp|dev/shm)/|^(/private)?/var/folders/|^[a-z]:/(windows/temp|users/[^/]+/appdata/local/temp)/", re.I)
 
 
 def _unixy(name, base: str) -> str:
@@ -1095,6 +1095,17 @@ def _unixy(name, base: str) -> str:
     return os.path.normpath(_abs(name, base))
 
 
+def _in_project(path: str, where: str) -> bool:
+    """Whether path is inside the project folder, however each is spelled. On a Mac the temporary folder /var/folders is
+    really /private/var/folders, and on Windows C:\\Users\\RUNNER~1 is C:\\Users\\runneradmin: compare both spellings."""
+    if _inside(path, os.path.normpath(where)):
+        return True
+    try:
+        return _inside(os.path.realpath(path), os.path.realpath(where))
+    except (OSError, ValueError):
+        return False
+
+
 def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
     """A program started straight out of a temporary folder is something an earlier step left there. If it is a script
     that can be read, it is read like any other. If it is not there yet, or is not text, nobody can say what it does."""
@@ -1103,7 +1114,7 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
         dirs.append(_unixy(m.group(1), dirs[-1]))
     for name in v.ran[:6]:
         found = [_unixy(name, d) for d in dirs[-4:]]
-        found = [f for f in found if _TEMP_DIR.match(f.replace("\\", "/")) and not (where and _inside(f, os.path.normpath(where)))]
+        found = [f for f in found if _TEMP_DIR.match(f.replace("\\", "/")) and not (where and _in_project(f, where))]
         if not found:
             continue                      # not a temporary folder, or the project itself lives in one
         path = found[-1]
@@ -1232,6 +1243,9 @@ def _own_path(path: str) -> str:
         forms.add(os.path.realpath(path))
     except (OSError, ValueError):
         pass
+    if os.name == "nt":             # C:/Users/Me/x and c:\users\me\X are the same file there
+        own = {k: [os.path.normcase(os.path.normpath(x)) for x in v] for k, v in own.items()}
+        forms = {os.path.normcase(os.path.normpath(f)) for f in forms}
     for f in forms:
         f = f.rstrip("/\\") or f
         if f in own["files"] or any(f == d or _inside(f, d) for d in own["folders"]):
@@ -1272,8 +1286,11 @@ def _own_hit(cmd: str, where: str) -> str:
                 return "own"
         if not args:
             continue
-        flat = re.sub(r"[\'\"\\\\]", "", " ".join(args)).replace("${HOME}", home).replace("$HOME", home)
-        literal = located and stand_in in flat or any(x in flat for x in own["files"] + own["folders"])
+        flat = re.sub(r"[\'\"]", "", " ".join(args)).replace("${HOME}", home).replace("$HOME", home).replace("\\", "/")
+        mine = [x.replace("\\", "/") for x in own["files"] + own["folders"]]
+        if os.name == "nt":
+            flat, mine = flat.lower(), [x.lower() for x in mine]
+        literal = located and stand_in.replace("\\", "/").lower() in flat.lower() or any(x in flat for x in mine)
         mover = prog in _REMOVERS or prog in _PERMS or prog in _LAST_ARG_WRITERS or prog in ("find", "rsync", "git", "sed", "perl")
         if not (literal or mover):
             continue

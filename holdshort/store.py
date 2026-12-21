@@ -158,12 +158,27 @@ def set_aside(path: Path | str) -> Path | None:
     while kept.exists():
         n += 1
         kept = path.with_name(path.name + ".damaged-" + time.strftime("%Y%m%d-%H%M%S") + f"-{n}")
-    os.replace(path, kept)
+    _move(path, kept)
     for suffix in ("-wal", "-shm"):
         side = Path(str(path) + suffix)
         if side.exists():
-            os.replace(side, Path(str(kept) + suffix))
+            _move(side, Path(str(kept) + suffix))
     return kept
+
+
+def _move(src: Path, dst: Path) -> None:
+    """os.replace, allowing for Windows: a file still open anywhere in this process (a connection nobody closed yet)
+    can't be moved there, so collect stray connections and try again for a moment before giving up."""
+    for attempt in range(6):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 5:
+                raise
+            import gc
+            gc.collect()
+            time.sleep(0.2 * (attempt + 1))
 
 
 class Store:
@@ -200,8 +215,12 @@ class Store:
 
     def _con(self) -> sqlite3.Connection:
         con = sqlite3.connect(self.path, timeout=15, isolation_level=None)
-        con.execute("PRAGMA journal_mode=WAL")
-        con.execute("PRAGMA busy_timeout=15000")
+        try:
+            con.execute("PRAGMA journal_mode=WAL")
+            con.execute("PRAGMA busy_timeout=15000")
+        except sqlite3.Error:
+            con.close()             # a damaged file must not be left open: on Windows an open file can't be moved aside
+            raise
         con.row_factory = sqlite3.Row
         return con
 
