@@ -2,7 +2,7 @@
 {% block title %}Billing{% endblock %}
 {% block main %}
 <h1>Billing</h1>
-<p class="lede">You're on <b>{{ plan.name }}</b>, using {{ used }} of {{ plan.devices }} devices.{% if org.sub_status and org.sub_status not in ('active','trialing') %} Subscription status: <b>{{ org.sub_status }}</b>.{% endif %}</p>
+<p class="lede">You're on <b>{{ plan.name }}</b>, using {{ used }} of {{ plan.devices }} devices.{% if org.sub_status == 'early_access' %} It's free during early access: nothing will be charged without notice well ahead.{% elif org.sub_status and org.sub_status not in ('active','trialing') %} Subscription status: <b>{{ org.sub_status }}</b>.{% endif %}</p>
 {% if done %}<div class="ok">Thanks! Your plan updates as soon as the payment is confirmed (usually seconds).</div>{% endif %}
 {% if error %}<div class="err">{{ error }}</div>{% endif %}
 {% if not billing_on %}<div class="card muted">Billing isn't configured on this server{% if not org.stripe_customer %} (self-hosted or development mode){% endif %}.</div><p></p>{% endif %}
