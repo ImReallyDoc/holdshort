@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.26.0 (2026-12-20)
+
+**The Mac app's installer, the Cloud server, and the check budget on Windows**
+
+The same look, at three more parts. The updater held up better than expected; one common situation it could not recover from.
+
+- **If the Python that Holdshort was installed with was removed, opening the app could not repair it.** A Homebrew update can remove the Python a Mac app's environment was built on. Every hook then fails to start, and by default the AI apps carry on unchecked. Opening Holdshort.app in that state asked the first-time question as if nothing had ever been installed, and then failed. It now recognizes an install that has stopped starting, rebuilds it in the same place with a Python that is there (the apps' settings still point at it, so nothing else needs changing), and says plainly that the apps had been running unchecked. If no suitable Python is left, it says that Holdshort has NOT been checking and what to install.
+- **Opening the app twice in a row could end in an error window.** The second copy tried to update while the first was halfway and reported a failed update, though the update succeeded. One copy now works at a time and the other leaves it to it.
+- **Holdshort Cloud answered "server error" to an address with a twenty-digit id**, and to an approval answer that was not well-formed. Both are now "not found" and "bad request". A run of about 5,000 malformed requests against every address, signed in and not, now ends in no server errors.
+- **The 20-second check budget now does something on Windows.** Windows has no timer that can interrupt work in progress, so a second thread watches the clock there. It stops slow work made of many steps. It cannot cut into one single slow pattern, which is why those were fixed one by one in 0.24.0.
+
+Checked and found working, with nothing to change: an update from a damaged package (the old version stays and keeps working), an update killed at four different moments (the hook kept working each time, and reopening finished the job), an update with pip missing, two first installs at once, one enrollment code or one approval used twice at the same moment (the first wins).
+
+Not changed, and worth knowing: when the Python under an install disappears, nothing tells you until you open the app or run `holdshort doctor`. `holdshort wrap --strict` makes the apps block instead of carrying on unchecked when the check cannot start.
+
+1,233 tests. The installer was exercised on Linux with the Mac-only windows switched off; it has still not been run on a Mac since 0.14.0.
+
 ## 0.25.0 (2026-12-20)
 
 **The same look at undo, the dashboard and the tool-server proxy**
