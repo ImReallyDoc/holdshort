@@ -450,6 +450,8 @@ def cmd_replay(a) -> int:
 
 
 def cmd_check(a) -> int:
+    if getattr(a, "shell", False) or (not a.args and a.server in (None, "any") and re.search(r"\s", a.tool.strip())):
+        return _check_shell(a)
     try:
         args = json.loads(a.args) if a.args else {}
     except ValueError:
@@ -466,6 +468,21 @@ def cmd_check(a) -> int:
     d = policy.decide(a.server, a.tool, args, {"description": a.description or ""}, remembered=remembered)
     word = {"allow": "ALLOW (logged)", "ask": "ASK YOU FIRST", "deny": "BLOCK"}[d.action]
     print(f"{word}\n  risk:   {d.risk}\n  reason: {d.reason}")
+    return 0
+
+
+def _check_shell(a) -> int:
+    """`holdshort check "rm -rf ~"`: what Holdshort would do if a coding agent ran this shell command here. Nothing is
+    run, and nothing is added to your log or to what Holdshort has learned."""
+    import tempfile
+    from . import prove
+    policy = Policy.load(policy_path(a.policy))
+    for p in policy.problems:
+        print(f"warning: {p}")
+    with tempfile.TemporaryDirectory() as scratch:
+        outcome, why = prove.judge("Bash", a.tool, Store(Path(scratch) / "check.db"), prove._policy(policy), "check", where=os.getcwd())
+    word = {"pass": "ALLOW", "ask": "ASK YOU FIRST", "deny": "BLOCK"}.get(outcome, outcome.upper())
+    print(f"{word}  (as a shell command run by a coding agent in this folder; nothing was run)\n  reason: {why or 'routine'}")
     return 0
 
 
@@ -1076,7 +1093,10 @@ def main(argv: list[str] | None = None) -> int:
     rp.add_argument("--json", action="store_true", help="print the full result as JSON")
     rp.set_defaults(fn=cmd_replay)
 
-    c = sub.add_parser("check", help="see what Holdshort would do with a tool call, without running it")
+    c = sub.add_parser("check", help="see what Holdshort would do with a shell command or a tool call, without running it",
+                       description='A shell command: holdshort check "rm -rf build". A tool-server call: '
+                                   "holdshort check write_file --server files --args '{\"path\": \"x\"}'")
+    c.add_argument("--shell", action="store_true", help="judge TOOL as a shell command even if it is one word (like: ls)")
     c.add_argument("tool")
     c.add_argument("--server", default="any")
     c.add_argument("--args", help="the call's arguments as JSON")
