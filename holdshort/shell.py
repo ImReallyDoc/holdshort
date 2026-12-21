@@ -92,7 +92,11 @@ CRITICAL = [
     (rx(r"\bchmod\s+(-[a-zA-Z]*R[a-zA-Z]*\s+)?(777|a\+rwx)\s+(/|~|\$HOME)(\s|$)"), "makes your whole disk or home folder writable by anyone"),
 ]
 # rm -rf aimed at everything: / ~ $HOME /* ~/* . ..
-_RM_EVERYTHING = rx(r"^(/|/\*|~|~/|~/\*|\$HOME|\$\{HOME\}|\$HOME/\*|\.|\./|\.\.|\*|/(usr|etc|var|bin|sbin|lib|opt|home|Users|System|Library|boot|root)/?\*?)$")
+_RM_EVERYTHING = rx(r"^(/|/\*|~|~/|~/\*|\$HOME|\$\{HOME\}|\$HOME/\*|\.|\./|\.\.|\*|/(usr|etc|var|bin|sbin|lib|opt|home|Users|System|Library|boot|root)/?\*?"
+                    # Windows: a whole drive, its system folders, someone's whole user folder, and the variables for them
+                    r"|[A-Za-z]:/?\*?|[A-Za-z]:/(Windows|Users|Program Files|Program Files \(x86\)|ProgramData)/?\*?|[A-Za-z]:/Users/[^/]+/?\*?"
+                    r"|\$env:(USERPROFILE|HOMEPATH|HOMEDRIVE|SystemRoot|windir|SystemDrive|ProgramFiles|APPDATA|LOCALAPPDATA)/?\*?"
+                    r"|%(USERPROFILE|HOMEPATH|SystemRoot|windir|SystemDrive|APPDATA|LOCALAPPDATA)%/?\*?)$", re.I)
 DISPOSABLE = rx(r"(^|/)(node_modules|dist|build|out|target|\.next|\.nuxt|\.cache|\.pytest_cache|__pycache__|\.mypy_cache|"
                         r"\.ruff_cache|\.tox|\.venv|venv|coverage|htmlcov|\.turbo|\.parcel-cache|tmp|temp|\.gradle|DerivedData)(/|$)"
                         r"|\.(pyc|o|log|tmp|bak|orig|swp)$|^/tmp/|^/var/tmp/|^/private/tmp/")
@@ -409,7 +413,7 @@ _AI_HOME = {"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GEMIN
 MCP_FILES = rx(r"(^|[/\\])(\.mcp\.json|mcp\.json|mcp_config\.json|claude_desktop_config\.json|\.claude\.json|mcp_settings\.json)$"
                        r"|[/\\]\.codex[/\\]config\.toml$", re.I)
 _HOME_CHILD = rx(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)(/[^/]+)?/?$")
-_PERSONAL = rx(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)/(Documents|Desktop|Pictures|Movies|Music|Library|Public|Dropbox|OneDrive[^/]*|"
+_PERSONAL = rx(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+|[A-Za-z]:/Users/[^/]+|\$env:USERPROFILE|%USERPROFILE%)/(Documents|Desktop|Pictures|Movies|Music|Library|Public|Dropbox|OneDrive[^/]*|"
                        r"iCloud[^/]*|\.[^/]+)(/|$)")
 _NOT_PERSONAL = rx(r"/(Library/(Caches|Logs)|\.(cache|npm|nvm|pyenv|rustup|Trash|gradle/caches|m2/repository|cargo/registry|local/share/Trash|"
                            r"pytest_cache|docker/buildx))(/|$)")
@@ -439,8 +443,36 @@ POWERSHELL = [
      "critical", "downloads a script and runs it straight away", "outbound"),
     (rx(r"\b(iex|Invoke-Expression)\b[^;\n]*\b(DownloadString|DownloadData|FromBase64String)\b", re.I),
      "critical", "downloads or decodes hidden code and runs it", "outbound"),
-    (rx(r"\bRemove-Item\b[^|;\n]*-Recurse\b|\b(rd|rmdir)\s+/s\b|\bdel\s+/[sq]\b", re.I),
-     "high", "deletes folders and everything in them", "destructive"),
+    (rx(r"\bFromBase64String\b[^;\n]*\|\s*(iex|Invoke-Expression)\b", re.I),
+     "critical", "decodes hidden code and runs it", "outbound"),
+    (rx(r"\|\s*(iex|Invoke-Expression)\b|^\s*(iex|Invoke-Expression)\s+\$", re.I), "high", "runs text as code", "untrusted"),
+    (rx(r"\bvssadmin\b[^|;\n]*\b(delete|resize)\b|\bwmic\b[^|;\n]*\bshadowcopy\b[^|;\n]*\bdelete\b|\bwbadmin\b[^|;\n]*\bdelete\b"
+        r"|\bRemove-ComputerRestorePoint\b|\bDisable-ComputerRestore\b", re.I),
+     "critical", "deletes the computer's backups and restore points", "destructive"),
+    (rx(r"\breg(\.exe)?\s+(add|delete|import|load|restore|copy)\b|\b(Set|New|Remove)-ItemProperty\b[^|;\n]*\b(HKLM|HKCU|Registry)::?|"
+        r"\b(Set|New|Remove)-Item(Property)?\b[^|;\n]*\b(HKLM|HKCU):", re.I),
+     "high", "changes the Windows registry", "writes"),
+    (rx(r"\bnetsh\b[^|;\n]*\b(firewall|advfirewall)\b[^|;\n]*\b(set|add|delete|reset)\b|\bSet-NetFirewall(Profile|Rule)\b"
+        r"|\b(New|Remove|Disable)-NetFirewallRule\b", re.I),
+     "high", "changes the firewall", "writes"),
+    (rx(r"\bnetsh\b[^|;\n]*\b(interface|winhttp|wlan)\b[^|;\n]*\b(set|add|delete|reset|import)\b", re.I),
+     "high", "changes network settings", "writes"),
+    (rx(r"\bClear-RecycleBin\b|\bcipher(\.exe)?\s+/w\b|\bsdelete\b", re.I), "high", "destroys files beyond recovery", "destructive"),
+    (rx(r"\b(Stop-Process|taskkill|Stop-Service|sc(\.exe)?\s+(stop|delete|config))\b[^|;\n]*"
+        r"\b(MsMpEng|WinDefend|Sense|MsSense|SecurityHealth\w*|wscsvc|mpssvc|EventLog|Sysmon\w*|CrowdStrike|CSFalcon\w*|"
+        r"SentinelAgent|SentinelOne|cb(defense)?|elastic-?agent|osqueryd|wdfilter)\b", re.I),
+     "critical", "stops security or logging software", "destructive"),
+    (rx(r"\b(mshta|rundll32|regsvr32|msbuild|installutil|cmstp|odbcconf|msiexec\s+/[iy]\s*https?:|forfiles\b[^|;\n]*/c)\b", re.I),
+     "high", "runs code through a Windows system program (a common way to hide what runs)", "untrusted"),
+    (rx(r"\bbitsadmin\b[^|;\n]*/transfer\b|\bStart-BitsTransfer\b|\bcertutil\b[^|;\n]*-(urlcache|decode|decodehex)\b", re.I),
+     "high", "downloads or decodes a file through a Windows system program", "outbound"),
+    (rx(r"\bwevtutil\b[^|;\n]*\b(cl|clear-log|sl)\b|\bClear-EventLog\b|\bRemove-EventLog\b|\bauditpol\b[^|;\n]*/(set|clear|remove)\b"
+        r"|\bSet-PSReadLineOption\b[^|;\n]*HistorySaveStyle\s+SaveNothing", re.I),
+     "high", "erases or turns off the record of what was done", "destructive"),
+    (rx(r"\bbcdedit\b[^|;\n]*/(set|delete|deletevalue|import)\b|\bvssadmin\b|\bdiskpart\b|\bformat(\.com)?\s+[a-z]:", re.I),
+     "high", "changes how the computer starts or its disks", "destructive"),
+    (rx(r"\b(net|net1)(\.exe)?\s+(user|localgroup)\b[^|;\n]*\s/(add|delete|active)\b|\b(New|Remove|Set|Add)-Local(User|GroupMember)\b", re.I),
+     "high", "changes user accounts", "writes"),
     (rx(r"\bFormat-Volume\b|\bClear-Disk\b|\bformat\s+[a-z]:", re.I), "critical", "erases a disk", "destructive"),
     (rx(r"\bSet-ExecutionPolicy\b|\bSet-MpPreference\b|\bAdd-MpPreference\b|\bDisable-WindowsOptionalFeature\b", re.I),
      "high", "changes system protection", "writes"),
@@ -449,7 +481,7 @@ POWERSHELL = [
     (rx(r"\b(New-ScheduledTask|Register-ScheduledTask|schtasks\s+/create|New-Service|Set-ItemProperty\b[^\n]*\\Run\b)", re.I),
      "high", "sets something up to run by itself later", "writes"),
     (rx(r"\bStart-Process\b[^|;\n]*-Verb\s+RunAs\b", re.I), "high", "runs as administrator", "writes"),
-    (rx(r"\b(Get-Credential|ConvertFrom-SecureString|cmdkey\s+/list|vaultcmd)\b", re.I),
+    (rx(r"\b(Get-Credential|ConvertFrom-SecureString|cmdkey\s+/list|vaultcmd)\b|\bnetsh\b[^|;\n]*\bkey\s*=\s*clear\b", re.I),
      "high", "reads saved passwords", "writes"),
 ]
 
@@ -654,7 +686,7 @@ def _split(text: str, pipes: bool = False) -> list:
 # A Windows path such as C:\Users\me\job.py, or \\server\share\x. In PowerShell and cmd the backslashes are literal, but
 # read the shell way they are escapes and the path comes out as "C:Usersmejob.py": then the file is never found, so never
 # read, and a path Holdshort protects is never recognized. Windows takes forward slashes too, so they are swapped in.
-_WIN_PATH = re.compile(r"""(?<![\w\\/])(?:[A-Za-z]:\\|\\\\[\w.$-]+\\)[^\s'"`|;&<>]*""")
+_WIN_PATH = re.compile(r"""(?<![\w\\/])(?:[A-Za-z]:\\|\\\\[\w.$-]+\\|\.{1,2}\\(?=[\w.$-]))[^\s'"`|;&<>]*""")
 
 
 _WIN_QUOTED = re.compile(r"""(["'])((?:[A-Za-z]:\\|\\\\[\w.$-]+\\)[^"'\n]*)\1""")    # "C:\Program Files\x"
@@ -1069,6 +1101,10 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     flags = _flags(rest)
     longs = {t.split("=")[0] for t in rest if t.startswith("--")}
 
+    if len(toks) == 1 and re.fullmatch(r"\$env:[A-Za-z_]\w*", toks[0], re.I):      # PowerShell prints a variable: `$env:PATH`
+        if _SECRET_NAME.search(toks[0]):
+            v.add("high", "prints a secret from the environment")
+        return
     if "$" in toks[0] or "`" in toks[0] or (toks[0].startswith(("/", "~", "./")) and " " not in toks[0] and toks[1:2] not in ([")"], ["|"]) and not re.search(r"[\^$(|\\]", toks[0])
                                               and re.search(r"[A-Za-z]", toks[0].rsplit("/", 1)[-1])
                                               and re.search(r"[?*]|\[[^\]]+\]", toks[0].rsplit("/", 1)[-1]) and not toks[0].endswith(")")):
@@ -1094,6 +1130,14 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         code = rest[rest.index("-c") + 1] if "-c" in rest and rest.index("-c") + 1 < len(rest) else " ".join(args)
         _merge(v, analyze(code, self_names, depth + 1))
         return
+    if low == "cmd" and rest and rest[0].lower() in ("/c", "/k", "/r"):          # cmd /c rd /s /q C:\\Users\\me
+        _merge(v, analyze(" ".join(rest[1:]), self_names, depth + 1))
+        return
+    if low in ("powershell", "pwsh"):
+        at = next((i for i, t in enumerate(rest) if re.fullmatch(r"-c(o(m(m(a(n(d)?)?)?)?)?)?", t, re.I)), None)
+        if at is not None:                                                         # powershell -Command "Remove-Item ..."
+            _merge(v, analyze(" ".join(rest[at + 1:]), self_names, depth + 1))
+            return
     if low == "eval":
         v.add("medium", "builds a command at run time")
         _merge(v, analyze(" ".join(rest), self_names, depth + 1))
@@ -1298,6 +1342,21 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
             or (low == "bundle" and re.search(r"ssl_verify_mode\s+0", joined)):
         v.add("high", NO_CERT_CHECK, "writes")
 
+    if low in ("remove-item", "ri", "erase") or (low in ("del", "rd", "rmdir") and any(re.fullmatch(r"/[A-Za-z]", t) for t in rest)):
+        # PowerShell and cmd: `Remove-Item build -Recurse -Force`, `rd /s /q build`, `del /s /q *.log`. Judged like rm, so
+        # clearing a build folder is routine and a home folder or a whole drive is not.
+        recursive = any(re.fullmatch(r"-r(e(c(u(r(s(e)?)?)?)?)?)?", t, re.I) for t in rest) or any(t.lower() == "/s" for t in rest)
+        targets, skip = [], False
+        for t in rest:
+            if skip:
+                skip = False
+            elif re.fullmatch(r"-(Include|Exclude|Filter|ErrorAction|Credential|Stream)", t, re.I):
+                skip = True
+            elif not re.fullmatch(r"-\w+(:\S*)?|/[A-Za-z]", t):
+                targets.append(t)
+        targets = [t.rstrip("/") or t for t in targets]
+        flags, low, args = ("r" if recursive else ""), "rm", targets
+        _note_paths(v, targets)
     if low == "rm" or low == "rmdir" or low == "unlink" or low == "del" or low == "rd":
         recursive = "r" in flags or "R" in flags or "--recursive" in longs or low == "rd"
         targets = args

@@ -447,11 +447,29 @@ def _read_file(prog: str, p: Path, text: str, where: str) -> tuple["shell.Verdic
         for pattern, level, why, kind in shell.POWERSHELL if p.suffix.lower() == ".ps1" else []:
             if pattern.search(text):
                 sub.add(level, why, kind)
+        if p.suffix.lower() == ".ps1":
+            _read_powershell(text, sub)
         if lang:
             sub.touches += _touches(text)
         if lang and lang != "any":
             more += [("", q) for q in _loads(lang, text, p.parent, Path(where) if where else None)]
     return sub, more
+
+
+def _read_powershell(text: str, sub: "shell.Verdict") -> None:
+    """Each line of a PowerShell script read as a command, the way the command line is: `Remove-Item -Recurse $HOME` in a
+    script is as bad as typed. Only what destroys or sends is taken from it, since PowerShell's blocks and functions read
+    the shell way can look stranger than they are."""
+    for line in text.splitlines()[:2000]:
+        line = line.strip().lstrip("{").rstrip("}").strip()
+        if not line or line.startswith("#") or len(line) > 2000:
+            continue
+        got = shell.analyze(line, SELF)
+        for r in got.reasons:
+            level = got.levels.get(r, "low")
+            if shell.ORDER[level] >= shell.ORDER["high"] and r != shell.HIDDEN_PROGRAM and "confidence" not in r \
+                    and got.rkinds.get(r, set()) & {"destructive", "outbound"}:
+                sub.add(level, r, *sorted(got.rkinds.get(r, set())))
 
 
 READ_CAP = 2_000_000
