@@ -2,16 +2,24 @@
 {% block title %}Pricing · Holdshort{% endblock %}
 {% block body %}
 <section class="section wrap">
-  <h2>Simple pricing, per device</h2>
-  <p class="sub">A device is any computer or server running Holdshort. Start free; upgrade when you're ready. Cancel anytime.</p>
+  <h2>Free on your own computer. Pay only to run a team.</h2>
+  <p class="sub">Holdshort itself is free and open source: install it on as many of your own computers as you like, no account needed. Holdshort Cloud is for running it across a team: one policy for everyone, approvals from your phone, and reports. A device is any computer or server connected to Cloud.</p>
+  {% if early_access %}
+  <div class="card section"><h3>Early access: Team and Business are free right now</h3>
+    <p class="muted">Holdshort is new. While it is, the Team and Business plans cost nothing for the companies who try them and tell us what works. The prices below are what they will cost afterwards, and you'll hear well ahead of any charge.</p></div>
+  {% endif %}
   <div class="grid g3">
     {% for key, p in plans.items() %}
     <div class="card price {% if key == 'team' %}featured{% endif %}">
       <h3>{{ p.name }}</h3>
-      <div class="amt">{% if p.price %}${{ p.price }}<span class="hint"> /device/month</span>{% else %}$0{% endif %}</div>
+      <div class="amt">{% if p.price and early_access %}$0<span class="hint"> during early access, then ${{ p.price }}/device/month</span>{% elif p.price %}${{ p.price }}<span class="hint"> /device/month</span>{% else %}$0{% endif %}</div>
       <p class="muted">{{ p.blurb }}</p>
       <ul>{% for f in p.features %}<li>{{ f }}</li>{% endfor %}</ul>
+      {% if p.price and early_access %}
+      <a class="btn {% if key == 'team' %}primary{% endif %} block" href="/signup?plan={{ key }}">Join early access, free for now</a>
+      {% else %}
       <a class="btn {% if key == 'team' %}primary{% endif %} block" href="/signup">{% if p.price %}Start free, upgrade anytime{% else %}Start free{% endif %}</a>
+      {% endif %}
     </div>
     {% endfor %}
   </div>

@@ -5,8 +5,13 @@
   {% if error %}<div class="err">{{ error }}</div>{% endif %}{% if info %}<div class="ok">{{ info }}</div>{% endif %}
   {% if mode == 'signup' %}
     <h1>Protect your business's AI agents</h1>
+    {% if want and early_access %}
+    <p class="muted">Early access to {{ plans[want].name }}: free while Holdshort is new, in exchange for telling us what works and what doesn't. No card needed.</p>
+    {% else %}
     <p class="muted">Free for 2 devices. No card needed.</p>
+    {% endif %}
     <form method="post" action="/signup">
+      {% if want and early_access %}<input type="hidden" name="plan" value="{{ want }}">{% endif %}
       <label for="company">Company name</label><input id="company" name="company" value="{{ company or '' }}" required maxlength="80">
       <label for="email">Work email</label><input id="email" name="email" type="email" value="{{ email or '' }}" required autocomplete="email">
       <label for="password">Password</label><input id="password" name="password" type="password" minlength="10" required autocomplete="new-password">
