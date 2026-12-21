@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.29.0 (2026-12-21)
+
+**Fixes found by the first runs on real Windows and Mac computers**
+
+The repository went public and the tests ran on Windows and macOS for the first time. They found:
+
+- **Windows: an agent could remove or disable Holdshort itself without a question.** The command reader treated the
+  backslashes in Windows paths (`C:\Users\me\...`) as escape characters, so the paths of Holdshort's own program,
+  data folder and Python never matched. Windows paths are now read as paths, and on Windows the comparison ignores
+  letter case.
+- Windows: the same problem meant a script written in one step and run in the next (`python3 C:\...\job.py`) was
+  never found, so never read.
+- Windows: `holdshort doctor --repair` could fail to set a damaged records file aside, because the file was still open.
+- Mac and Windows: a program built and run inside a project kept in a temporary folder (`gcc hello.c -o hello &&
+  ./hello`) was asked about, because the temporary folder has two names there (`/var/folders` is really
+  `/private/var/folders`).
+
 ## 0.28.0 (2026-12-21)
 
 **Ready to be free and open source**
