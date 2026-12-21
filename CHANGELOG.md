@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.27.0 (2026-12-21)
+
+**First run on a machine nobody had touched: a fresh GitHub Codespace**
+
+- **An app that was installed but never opened was skipped, and `holdshort doctor` said "All good".** Claude Code was installed in the Codespace, but its settings folder only appears the first time it is opened, and Holdshort only looked for the folder. Anyone who installed Holdshort before their first Claude Code session would have had that session unchecked. `holdshort wrap` now also finds each app's program (in the usual install places too, since an app opened from the Finder has almost no PATH) and sets it up, and `holdshort doctor` reports an installed app that is not checked.
+- **A fresh copy's test run stopped at its first file** when the optional MCP client package was not installed. That file now skips instead.
+
+Also confirmed there: Holdshort installs and sets itself up on Python 3.14 with nothing else prepared. GitHub Copilot CLI could not be tried: the account has no Copilot subscription. A real Claude Code session was not run, because it needs a sign-in.
+
 ## 0.26.0 (2026-12-20)
 
 **The Mac app's installer, the Cloud server, and the check budget on Windows**
