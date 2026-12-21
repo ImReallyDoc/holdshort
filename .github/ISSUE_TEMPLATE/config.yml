@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/ImReallyDoc/holdshort/security/advisories/new
+    about: Anything that lets someone switch Holdshort off, approve on your behalf, or read its secrets. Please don't post these in public.

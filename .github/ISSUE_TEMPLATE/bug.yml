@@ -1,0 +1,24 @@
+name: Bug
+description: An install, update or command that broke, an app Holdshort didn't set up, or an error.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `holdshort doctor`
+      description: It checks the setup and says what to fix. Remove anything private before pasting.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Holdshort version, OS and how you installed it
+      placeholder: "0.28.0, macOS 15, the Mac app"
+    validations:
+      required: true

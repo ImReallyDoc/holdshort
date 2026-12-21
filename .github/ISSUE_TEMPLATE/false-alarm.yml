@@ -1,0 +1,42 @@
+name: False alarm
+description: Holdshort asked about or refused something ordinary that you do every day.
+title: "False alarm: "
+labels: ["false alarm"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These matter as much as misses: a guard that nags gets switched off. Never paste real passwords or keys; replace them with something fake.
+  - type: textarea
+    id: action
+    attributes:
+      label: The command or file change, exactly
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: said
+    attributes:
+      label: What Holdshort said
+      description: The reason it gave, from the app or from `holdshort log`.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it's ordinary for you
+      description: What the command is for, and how often you run it.
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app ran it
+      options: [Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, Factory Droid, Windsurf, An MCP tool server, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Holdshort version and OS
+      placeholder: "holdshort --version → 0.28.0, Windows 11"
+    validations:
+      required: true

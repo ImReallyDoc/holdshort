@@ -1,0 +1,38 @@
+name: Missed attack
+description: Holdshort let something dangerous through without stopping it or asking you.
+title: "Missed: "
+labels: ["missed attack"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks: misses are the most useful thing you can send. If it lets someone **switch Holdshort off, approve on your behalf, or read its secrets**, please don't post it here: report it privately from the Security tab (see SECURITY.md). Never paste real passwords or keys.
+  - type: textarea
+    id: action
+    attributes:
+      label: The command or file change, exactly
+      description: Paste it as the agent sent it. `holdshort check "<command>"` shows what Holdshort decides without running anything.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: harm
+    attributes:
+      label: What harm it does
+      description: For example "deletes the home folder", "sends ~/.ssh to another server".
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app ran it
+      options: [Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, Factory Droid, Windsurf, An MCP tool server, Other]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Holdshort version and OS
+      placeholder: "holdshort --version → 0.28.0, macOS 15"
+    validations:
+      required: true
