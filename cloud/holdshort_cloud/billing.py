@@ -34,7 +34,7 @@ PLANS = {
 
 def plan(org: dict) -> dict:
     key = org.get("plan") or "free"
-    if key != "free" and org.get("sub_status") not in (None, "active", "trialing"):
+    if key != "free" and org.get("sub_status") not in (None, "active", "trialing", "early_access"):
         key = "free"  # lapsed subscription falls back to Free limits; nothing is deleted
     return PLANS.get(key, PLANS["free"]) | {"key": key}
 

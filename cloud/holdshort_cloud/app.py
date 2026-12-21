@@ -71,7 +71,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         return None
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.globals.update(plans=billing.PLANS, version=__version__, fingerprint=server_fp,
-                                 public_url=S.public_url, templates_list=policies.TEMPLATES)
+                                 public_url=S.public_url, templates_list=policies.TEMPLATES, early_access=S.early_access)
     templates.env.filters["ago"] = _ago
     templates.env.filters["when"] = lambda ts: time.strftime("%b %d, %H:%M UTC", time.gmtime(ts or 0))
     templates.env.filters["fromjson"] = lambda s: json.loads(vault.dec(s) or "{}") if s else {}
@@ -281,8 +281,11 @@ def create_app(settings: Settings | None = None) -> Starlette:
         if not S.allow_signup:
             return auth_page(request, "closed")
         if request.method == "GET":
-            return auth_page(request, "signup")
+            want = request.query_params.get("plan", "")
+            return auth_page(request, "signup", want=want if want in billing.PLANS and want != "free" else "")
         form = await request.form()
+        want = str(form.get("plan", ""))
+        want = want if S.early_access and want in billing.PLANS and want != "free" else ""
         email = str(form.get("email", "")).strip().lower()
         pw, company = str(form.get("password", "")), str(form.get("company", "")).strip()[:80]
         err = None
@@ -295,17 +298,19 @@ def create_app(settings: Settings | None = None) -> Starlette:
         if not err and db.one("SELECT id FROM users WHERE email=?", email):
             err = "That email already has an account. Log in, or reset your password."
         if err:
-            return auth_page(request, "signup", 400, error=err, email=email, company=company)
+            return auth_page(request, "signup", 400, error=err, email=email, company=company, want=want)
         pw_hash = await run_in_threadpool(security.hash_password, pw)
         uid = db.insert("INSERT INTO users (email, pw_hash, name, created, mfa_method) VALUES (?,?,?,?,?)",
                         email, pw_hash, "", time.time(), "email")
         domain = email.split("@", 1)[1]
-        oid = db.insert("INSERT INTO orgs (name, plan, email_domain, created) VALUES (?,?,?,?)", company, "free", domain, time.time())
+        # Early access: the plan asked for, free, marked so it is never mistaken for a paying subscription
+        oid = db.insert("INSERT INTO orgs (name, plan, email_domain, sub_status, created) VALUES (?,?,?,?,?)", company,
+                        want or "free", domain, "early_access" if want else None, time.time())
         db.run("INSERT INTO members (org_id, user_id, role) VALUES (?,?,?)", oid, uid, "owner")
         current_policy(oid)
         # The network you sign up from is your first known location.
         accounts.remember_location(db, uid, client_ip(request), request.headers.get("user-agent", ""))
-        admin_log(oid, uid, "signup", {"email": email})
+        admin_log(oid, uid, "signup", {"email": email} | ({"early_access": want} if want else {}))
         user = db.one("SELECT * FROM users WHERE id=?", uid)
         accounts.send_code(db, messenger, user, "verify", "email")
         resp = RedirectResponse("/verify", 303)

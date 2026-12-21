@@ -18,6 +18,9 @@ class Settings:
     stripe_prices: dict = field(default_factory=lambda: {
         "team": os.environ.get("STRIPE_PRICE_TEAM", ""), "business": os.environ.get("STRIPE_PRICE_BUSINESS", "")})
     allow_signup: bool = field(default_factory=lambda: os.environ.get("HOLDSHORT_ALLOW_SIGNUP", "1") != "0")
+    # Early access: the Team and Business plans are free for whoever asks for them, and nothing is charged. Turn it off
+    # (HOLDSHORT_EARLY_ACCESS=0) once paid plans start; organizations already on early access keep it until changed.
+    early_access: bool = field(default_factory=lambda: os.environ.get("HOLDSHORT_EARLY_ACCESS", "1") != "0")
     dist_dir: Path = field(default_factory=lambda: Path(os.environ.get("HOLDSHORT_DIST", "./dist")))
     behind_cloudflare: bool = field(default_factory=lambda: os.environ.get("HOLDSHORT_BEHIND_CLOUDFLARE", "0") == "1")
     self_hosted: bool = field(default_factory=lambda: os.environ.get("HOLDSHORT_SELF_HOSTED", "0") == "1")
