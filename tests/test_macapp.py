@@ -183,8 +183,8 @@ def test_opening_it_twice_at_once_does_not_end_in_an_error_window(app, tmp_path)
         both = [subprocess.Popen([str(app / "Contents/MacOS/Holdshort")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                  cwd=str(tmp_path)) for _ in range(2)]
         said = [p.communicate(timeout=180)[0] for p in both]
-        assert [p.returncode for p in both] == [0, 0] and "couldn't be updated" not in "".join(said)
         log = (tmp_path / ".holdshort/app.log").read_text()
+        assert [p.returncode for p in both] == [0, 0] and "couldn't be updated" not in "".join(said), (said, log)
         # Either the second copy found the first still at work and left it to it, or (on a fast machine) the first had
         # already finished. Both are fine; what must not happen is two updates over each other.
         assert "already running" in log or log.count("updated ") == 1, log

@@ -203,7 +203,7 @@ def test_autopilot_only_answers_inside_the_project_folder(env, tmp_path):
     assert write(proj / "src" / "a.py") == "allow"
     assert write(tmp_path / "other" / "b.py") == "silent"            # outside the project: the app asks, as it always did
     assert write(proj / ".." / "other" / "c.py") == "silent"
-    assert write("/etc/hosts") == "silent"
+    assert write("/etc/hosts") == "ask"                              # a system file: Holdshort asks itself
     try:
         (proj / "link").symlink_to(tmp_path / "other", target_is_directory=True)
     except OSError:
