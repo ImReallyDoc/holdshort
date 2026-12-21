@@ -830,3 +830,23 @@ def test_addresses_and_answers_that_make_no_sense_are_refused_not_crashed_on(clo
     r = urllib.request.Request(url + "/app/approvals/99999999999999999999/decide", data=b'{"decision": "approve"}', method="POST",
                                headers={"Content-Type": "application/json", "X-CSRF": b.csrf})
     assert json.loads(b.op.open(r).read()) == {"ok": False}
+
+
+def test_early_access_gives_the_team_plan_free_and_charges_nothing(cloud):
+    url, app, st = cloud()
+    b = Browser(url)
+    status, text, _ = b.get("/pricing")
+    assert "free and open source" in text and "Join early access" in text and "/signup?plan=team" in text
+    status, text, _ = b.get("/signup?plan=team")
+    assert 'name="plan" value="team"' in text and "Early access to Team" in text
+    b.req("POST", "/signup", data={"email": "owner@acme.com", "company": "Acme", "password": "correct horse battery", "plan": "team"})
+    b.req("POST", "/verify", data={"code": outbox_code("owner@acme.com", "email verification")})
+    org = app.state.db.one("SELECT * FROM orgs WHERE name='Acme'")
+    assert org["plan"] == "team" and org["sub_status"] == "early_access" and not org["stripe_customer"]
+    from holdshort_cloud import billing
+    assert billing.plan(dict(org))["devices"] == 100
+    status, text, _ = b.get("/app/billing")
+    assert "free during early access" in text
+    c = Browser(url, "other@beta.com")
+    c.req("POST", "/signup", data={"email": "other@beta.com", "company": "Beta", "password": "correct horse battery", "plan": "nonsense"})
+    assert app.state.db.one("SELECT plan, sub_status FROM orgs WHERE name='Beta'")["plan"] == "free"
