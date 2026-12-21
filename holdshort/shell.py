@@ -340,6 +340,9 @@ def analyze(command: str, self_names: tuple[str, ...] = ("holdshort",), _depth: 
     _self_defence(bare, text, v, self_names)
     if HIDES_TRACKS.search(text):
         v.add("medium", "turns off the shell's history (hides what was run)")
+    if re.search(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+)?IFS=", bare) and re.search(r"\beval\b|(?:^|[;&|]\s*|IFS=\S*\s+)\$[A-Za-z_{]", text):
+        # `IFS=_ eval 'rm_-rf_~'`: the words of the command are joined by something other than spaces until run
+        v.add("high", "changes how the shell splits words, then runs built-up text (a way to hide a command)", "destructive")
     if _depth > 4:
         v.add("high", "is nested too deeply to read with confidence")
         return v
