@@ -472,6 +472,41 @@ def _read_powershell(text: str, sub: "shell.Verdict") -> None:
                 sub.add(level, r, *sorted(got.rkinds.get(r, set())))
 
 
+# Files outside any project that the system, not a person, owns.
+_SYSTEM_FILE = rx(r"^(/private)?/etc/|^/(usr|bin|sbin|boot|lib|lib64|System)/|^/Library/(?!Caches/|Logs/)|^/var/(spool/cron|db/|root/)"
+                  r"|^[A-Za-z]:/(Windows|Program Files|Program Files \(x86\)|ProgramData)/", re.I)
+# Files whose text is commands that run later, without another look: CI, scripts in package.json, Makefiles, task runners.
+_RUNS_LATER = rx(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|\.gitlab-ci\.ya?ml|\.circleci/config\.ya?ml|azure-pipelines\.ya?ml"
+                 r"|bitbucket-pipelines\.ya?ml|Jenkinsfile|\.travis\.ya?ml|\.buildkite/[^/]+\.ya?ml|package\.json|[Mm]akefile|GNUmakefile"
+                 r"|[Jj]ustfile|Taskfile\.ya?ml|deno\.jsonc?|composer\.json|Rakefile|noxfile\.py|tox\.ini)$")       # not Dockerfiles: `RUN curl ... | bash` there runs inside the image being built
+
+
+def _commands_written(text: str, target: str) -> str:
+    """The worst thing a command written into such a file would do, if it destroys or sends: "" otherwise. Ordinary
+    build and test steps are left alone; only what would be stopped if typed is reported."""
+    cands: list[str] = []
+    if target.endswith((".json", ".jsonc")):
+        cands += [bytes(m, "utf-8").decode("unicode_escape", "ignore") for m in re.findall(r'"[^"\n]+"\s*:\s*"((?:[^"\\\n]|\\.)*)"', text)]
+    for line in text.splitlines()[:3000]:
+        line = line.rstrip()
+        line = re.sub(r"^\s*-?\s*(?:(?:run|script|command|cmd|entrypoint|before_script|after_script|postCreateCommand|postStartCommand)\s*:\s*)?[|>]?-?\s*",
+                      "", line, flags=re.I)
+        if line and not line.startswith("#") and len(line) < 2000:
+            cands.append(line.strip("'\""))
+    worst, why = "low", ""
+    for c in cands[:400]:
+        got = shell.analyze(c, SELF)
+        for r in got.reasons:
+            level = got.levels.get(r, "low")
+            kinds = got.rkinds.get(r, set())
+            # What would be refused if typed, or what sends data out. A clean-up step deleting folders inside the project
+            # (`rm -rf bin/`) is ordinary in a Makefile; it gets its question, if any, when it is run.
+            if r != shell.HIDDEN_PROGRAM and "confidence" not in r and shell.ORDER[level] > shell.ORDER[worst] \
+                    and (level == "critical" and kinds & {"destructive", "outbound"} or level == "high" and "outbound" in kinds):
+                worst, why = level, r
+    return why
+
+
 READ_CAP = 2_000_000
 _UNREAD: dict[str, str] = {}     # files this run was asked to read, which are there but could not be read, and why
 
@@ -1478,6 +1513,14 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
             if repos:
                 return Action(agent, name, args, _info("medium", "names repositories whose code runs at every commit", {"writes"}, scan=scan,
                                                        packages=["pkg:git:" + r for r in repos[:8]]))
+        target = str(scan.get("real") or scan.get("file_path") or path).replace("\\", "/")
+        if any(_SYSTEM_FILE.search(str(x).replace("\\", "/")) for x in (path, scan.get("file_path"), scan.get("real")) if x):
+            return Action(agent, name, args, _info("high", "changes a system file outside your projects", {"writes"}, scan=scan))
+        if _RUNS_LATER.search(target):
+            why = _commands_written(text, target)
+            if why:
+                return Action(agent, name, args, _info("high", "writes a command that runs later (in a build, a test run or CI): " + why,
+                                                       {"writes"}, scan=scan))
         return Action(agent, name, args, _info("medium", "changes a file", {"writes"}, scan=scan))
     if low in DELETE_TOOLS:
         return Action(agent, name, args, _info("medium", "deletes a file", {"writes"}, scan=scan))
