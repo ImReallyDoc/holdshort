@@ -36,6 +36,13 @@ SESSION_DAYS = 14
 MAX_BODY = 1_000_000
 
 
+def row_id(request) -> int:
+    """The number in the address, or -1 (which matches no row) when it is bigger than the database can hold: a number
+    of twenty digits is a valid address, and asking the database about it was a server error instead of "not found"."""
+    n = int(request.path_params["id"])
+    return n if 0 <= n < 2 ** 63 else -1
+
+
 def create_app(settings: Settings | None = None) -> Starlette:
     S = settings or Settings()
     db = DB(S.data_dir / "cloud.db")
@@ -570,7 +577,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         ctx, bad = need(request)
         if bad:
             return bad
-        d = db.one("SELECT * FROM devices WHERE id=? AND org_id=?", int(request.path_params["id"]), ctx["org"]["id"])
+        d = db.one("SELECT * FROM devices WHERE id=? AND org_id=?", row_id(request), ctx["org"]["id"])
         if not d:
             return render(request, "app/message.html", ctx | {"title": "Not found", "message": "No such device."}, 404)
         if request.method == "POST":
@@ -672,13 +679,16 @@ def create_app(settings: Settings | None = None) -> Starlette:
             return JSONResponse({"error": "not allowed"}, 403)
         if not csrf_header_ok(request, ctx):
             return JSONResponse({"error": "bad token"}, 403)
-        body = await request.json()
-        decision = {"approve": "approved", "deny": "denied"}.get(body.get("decision"))
+        try:
+            body = await request.json()
+            decision = {"approve": "approved", "deny": "denied"}.get(body.get("decision"))
+            minutes = body.get("minutes")
+            minutes = max(1, min(int(minutes), 1440)) if minutes and decision == "approved" else None
+        except (ValueError, TypeError, AttributeError, OverflowError):      # not JSON, not an object, or minutes that is not a number
+            return JSONResponse({"error": "bad request"}, 400)
         if not decision:
             return JSONResponse({"error": "bad decision"}, 400)
-        aid = int(request.path_params["id"])
-        minutes = body.get("minutes")
-        minutes = max(1, min(int(minutes), 1440)) if minutes and decision == "approved" else None
+        aid = row_id(request)
         n = db.run("UPDATE approvals SET status=?, decided_by=?, decided_at=?, grant_minutes=? WHERE id=? AND org_id=? "
                    "AND status='pending' AND expires>?", decision, ctx["user"]["id"], time.time(), minutes, aid,
                    ctx["org"]["id"], time.time())
@@ -1208,7 +1218,7 @@ def create_app(settings: Settings | None = None) -> Starlette:
         if not d:
             return JSONResponse({"error": "unauthorized"}, 401)
         a = db.one("SELECT id, status, expires, grant_minutes FROM approvals WHERE id=? AND device_id=?",
-                   int(request.path_params["id"]), d["id"])
+                   row_id(request), d["id"])
         if not a:
             return JSONResponse({"error": "not found"}, 404)
         status = a["status"] if not (a["status"] == "pending" and a["expires"] <= time.time()) else "expired"
