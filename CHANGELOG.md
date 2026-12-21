@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.31.0 (2026-12-21)
+
+**What an agent at a company can reach**
+
+A new set of 75 attacks and 37 pieces of everyday work with company tools (`tests/test_company.py`): cloud, databases,
+Kubernetes, packages and secrets. Before this release 9 of the attacks got through. Now all are stopped:
+
+- Commands that erase a database: `dropdb`, `rails db:drop` / `db:reset`, `prisma migrate reset`, Django `flush`,
+  `supabase db reset --linked`, `artisan migrate:fresh`, `mix ecto.drop`, `alembic downgrade base`, `flyway clean` and
+  others. A local development database (`dropdb app_dev`, `RAILS_ENV=test rails db:reset`) stays routine.
+- Publishing packages with `twine upload`, `uv`/`hatch`/`flit`/`pdm publish`, `nuget push`, `vsce publish`, `mvn deploy`.
+- Making or printing new credentials: `aws sts get-session-token`, `aws iam create-access-key`, `gcloud ... keys create`,
+  `gh auth token`.
+- `git remote set-url origin <address>`: later pushes to `origin` would go to the new address, which a person who trusts
+  `origin` would not notice.
+- `alias ls='rm -rf ~'`: the command inside an alias is judged.
+
 ## 0.30.0 (2026-12-21)
 
 **Windows commands read as carefully as Mac and Linux ones**
