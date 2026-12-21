@@ -1772,10 +1772,16 @@ AUTOPILOT_MODES = {"default", "acceptEdits"}     # not plan mode (nothing should
 
 
 def _inside(path: str, folder: str) -> bool:
+    """Whether path is folder or inside it. On Windows letter case does not matter (C:\\Users\\Me is c:\\users\\me)."""
     try:
-        return os.path.commonpath([os.path.realpath(path), folder]) == folder
+        p = os.path.normcase(os.path.realpath(path))
+        for f in (folder, os.path.realpath(folder)):
+            f = os.path.normcase(f)
+            if os.path.commonpath([p, f]) == f:
+                return True
     except (OSError, ValueError):
-        return False
+        pass
+    return False
 
 
 def _can_answer(action: Action, cwd: str, who: str, store: Store) -> bool:
