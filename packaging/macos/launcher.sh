@@ -45,24 +45,56 @@ mkdir -p "$DATA" && chmod 700 "$DATA"
 LOG="$DATA/app.log"
 echo "---- $(date '+%Y-%m-%d %H:%M:%S %z') Holdshort.app $WANT" >> "$LOG"
 
+# One of these at a time. Opened twice in a row, the second would try to update while the first was halfway, fail, and
+# say so in a window. A lock older than ten minutes is from a run that never finished, and is ignored.
+LOCK="$DATA/app.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+    rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null
+  else
+    echo "already running: left to the other one" >> "$LOG"; exit 0
+  fi
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
 HAVE="$(installed)"
+was_set_up() {                             # this app's marker, or (installs from before 0.26) an AI app whose settings point here
+  [ -f "$DATA/app-set-up" ] || grep -qsF "$APP/bin/python" "$HOME/.claude/settings.json" "$HOME/.codex/hooks.json" "$HOME/.cursor/hooks.json" \
+    "$HOME/.gemini/settings.json" "$HOME/.copilot/settings.json" "$HOME/.factory/settings.json" "$HOME/.factory/hooks.json" "$HOME/.codeium/windsurf/hooks.json"
+}
+if [ -z "$HAVE" ] && [ -d "$APP" ] && was_set_up; then
+  # It was installed and set up here, and now it does not start. The usual cause: the Python it was installed with has
+  # been removed (a Homebrew update does this), and since then the AI apps on this Mac have been running unchecked.
+  # Their settings still point here, so putting Holdshort back in the same place is the whole repair.
+  echo "installed before but not starting: repairing" >> "$LOG"
+  PY="$(find_python)" || { tell "Holdshort has stopped working: the Python it was installed with is no longer on this Mac, so it has NOT been checking your AI apps.\n\nInstall Python 3.11 or newer from python.org, then open Holdshort again to repair it."; exit 1; }
+  { "$PY" -m venv --clear "$APP" && put_in; } >> "$LOG" 2>&1 \
+    || { tell "Holdshort has stopped working and couldn't be repaired, so it is NOT checking your AI apps. The details are in $LOG"; exit 1; }
+  mkdir -p "$HOME/.local/bin" && ln -sf "$APP/bin/holdshort" "$HOME/.local/bin/holdshort"
+  echo "repaired with $PY" >> "$LOG"
+  tell "Holdshort had stopped working: the Python it was installed with was removed from this Mac, so your AI apps were running unchecked. It has been repaired and is checking them again."
+  HAVE="$(installed)"
+fi
 if [ -z "$HAVE" ]; then
   ask "Holdshort checks what AI agents do on this Mac before they do it: it refuses the dangerous things, holds the risky ones for your OK, and keeps a record.\n\nSetting it up installs Holdshort in your home folder and adds it to Claude Code, Codex, Cursor and other AI apps it finds here. Nothing is downloaded." "Set up Holdshort" \
     || { echo "not now" >> "$LOG"; exit 0; }
   PY="$(find_python)" || { tell "Holdshort needs Python 3.11 or newer, and this Mac doesn't have it yet.\n\nInstall Python from python.org, then open Holdshort again."; exit 1; }
-  { "$PY" -m venv "$APP" && put_in; } >> "$LOG" 2>&1 || { tell "Holdshort couldn't be installed. The details are in $LOG"; exit 1; }
+  # --clear: a folder left by an install that did not finish (or whose Python has gone) is replaced, not built on
+  { "$PY" -m venv --clear "$APP" && put_in; } >> "$LOG" 2>&1 || { tell "Holdshort couldn't be installed. The details are in $LOG"; exit 1; }
   FIRST=1
 elif [ "$HAVE" != "$WANT" ]; then
   "$APP/bin/python" -P -m pip uninstall --yes --quiet --disable-pip-version-check belay-agent >> "$LOG" 2>&1   # its package name before 0.10
   put_in >> "$LOG" 2>&1 || { tell "Holdshort couldn't be updated from $HAVE to $WANT. The details are in $LOG"; exit 1; }
   mkdir -p "$HOME/.local/bin" && ln -sf "$APP/bin/holdshort" "$HOME/.local/bin/holdshort"
   echo "updated $HAVE -> $WANT" >> "$LOG"     # an update changes nothing else: which apps Holdshort is in stays as you set it
+  : > "$DATA/app-set-up"
   "$APP/bin/holdshort" wrap --renamed >> "$LOG" 2>&1 || echo "wrap --renamed reported a problem" >> "$LOG"   # set up as Belay: start it under the new name
 fi
 if [ -n "${FIRST:-}" ]; then
   "$APP/bin/holdshort" wrap >> "$LOG" 2>&1 || echo "wrap reported a problem" >> "$LOG"
   mkdir -p "$HOME/.local/bin" && ln -sf "$APP/bin/holdshort" "$HOME/.local/bin/holdshort"
 fi
+[ -n "$(installed)" ] && : > "$DATA/app-set-up"     # from here on, "does not start" means broken, not "never installed"
 
 # One dashboard at a time. Stop the one this app started before (only if that process really is it).
 PIDFILE="$DATA/dashboard.pid"
