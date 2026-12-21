@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.30.0 (2026-12-21)
+
+**Windows commands read as carefully as Mac and Linux ones**
+
+A new set of 32 Windows attacks and 25 pieces of everyday Windows work (`tests/test_windows.py`). Before this release 8 of
+the attacks got through and 4 of the everyday commands got a question. Now all 32 are stopped and all 25 are left alone.
+
+- Now stopped: deleting the computer's backups and restore points (`vssadmin delete shadows`, `wmic shadowcopy delete`),
+  registry changes such as startup entries (`reg add ...\Run`), turning off the firewall (`netsh advfirewall`), emptying
+  the Recycle Bin, stopping security or logging software (Defender, CrowdStrike, SentinelOne, Sysmon, the event log),
+  clearing event logs, code decoded and piped to `iex`, and code run through Windows system programs used to hide what
+  runs (`mshta`, `rundll32`, `regsvr32`, `certutil -urlcache`, `bitsadmin /transfer`).
+- `cmd /c ...` and `powershell -Command ...` are unpacked and the command inside is judged, the way `bash -c` already was.
+- `Remove-Item -Recurse`, `rd /s` and `del /s` are judged like `rm -r`: clearing `build` or `dist` is routine;
+  a home folder (`C:\Users\me`, `$env:USERPROFILE`) or a whole drive is refused.
+- PowerShell scripts (`.ps1`) are read command by command, not only matched against patterns.
+- Relative Windows paths (`.\build`) keep their meaning.
+- `$env:PATH` just prints a variable and is no longer taken for a hidden program; `$env:OPENAI_API_KEY` is a question,
+  because it prints a secret.
+
 ## 0.29.0 (2026-12-21)
 
 **Fixes found by the first runs on real Windows and Mac computers**
