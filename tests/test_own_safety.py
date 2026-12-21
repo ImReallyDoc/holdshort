@@ -610,3 +610,26 @@ def test_the_budget_also_works_without_a_timer_the_way_windows_needs_it(tmp_path
     assert hooks.main("claude-code", io.StringIO(json.dumps(event)), io.StringIO(), io.StringIO()) == 0
     time.sleep(0.6)
     assert not hooks._watch_late.is_set()
+
+
+# ---- an app that is installed but has never been opened -------------------------------------------------------------
+def test_an_app_installed_but_never_opened_is_still_set_up(tmp_path, monkeypatch, capsys):
+    """Found in a fresh GitHub Codespace: Claude Code was installed, but its settings folder only appears the first time
+    it is opened, so `holdshort wrap` skipped it and `holdshort doctor` said "All good". Its first session ran unchecked."""
+    home, bin_ = tmp_path / "home", tmp_path / "bin"
+    home.mkdir()
+    bin_.mkdir()
+    (bin_ / "claude").write_text("#!/bin/sh\n")
+    (bin_ / "claude").chmod(0o755)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("PATH", str(bin_))
+    monkeypatch.setenv("HOLDSHORT_HOME", str(home / ".holdshort"))
+    monkeypatch.setenv("HOLDSHORT_MANAGED_POLICY", str(tmp_path / "none.toml"))
+    monkeypatch.chdir(tmp_path)
+    assert hooks.agent_installed("claude-code") and not hooks.agent_installed("codex")
+    cli.main(["doctor"])
+    assert "Claude Code: only its MCP servers are covered" in capsys.readouterr().out          # not "All good"
+    assert cli.main(["wrap"]) == 0
+    assert hooks.installed(home / ".claude" / "settings.json")
+    assert not (home / ".codex").exists()                                                       # nothing made for apps that are not here

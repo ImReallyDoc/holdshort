@@ -9,8 +9,10 @@ import time
 from pathlib import Path
 
 import pytest
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+
+pytest.importorskip("mcp", reason="the official MCP client is optional: pip install mcp")
+from mcp import ClientSession, StdioServerParameters  # noqa: E402
+from mcp.client.stdio import stdio_client  # noqa: E402
 
 from holdshort import fatigue
 from holdshort.policy import Policy
