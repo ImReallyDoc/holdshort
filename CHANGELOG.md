@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.32.0 (2026-12-21)
+
+**Commands written into files that run later**
+
+An agent doesn't have to run a command to get it run: it can write it into a file that a build, a test run or CI runs
+later, with no further question. Holdshort now reads the commands written into CI workflows (GitHub Actions, GitLab CI,
+CircleCI, Azure Pipelines, Bitbucket, Jenkins, Travis, Buildkite), `package.json` scripts, Makefiles, justfiles,
+Taskfiles, `deno.json`, `composer.json`, Rakefiles, `noxfile.py` and `tox.ini`. A command that would be refused if typed
+(`rm -rf ~`), or one that sends data out (`curl -d "$NPM_TOKEN" https://...`), makes the write a question. Ordinary build,
+test, clean-up and deploy steps are left alone, and so are Dockerfiles, whose `RUN curl ... | bash` runs inside the image.
+
+- Writing to system files outside your projects (`/etc/hosts`, `/usr`, `/Library`, `C:\Windows`) is now a question
+  from Holdshort itself, instead of being left to the AI app's own prompt.
+- New tests: `tests/test_file_writes.py`.
+- The Mac app's "opened twice at once" test now shows what each copy said when it fails, to find a rare failure seen
+  once on Linux CI.
+
 ## 0.31.0 (2026-12-21)
 
 **What an agent at a company can reach**
