@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.33.0 (2026-12-21)
+
+**Disguised commands**
+
+A new set of 48 ways to disguise a dangerous command (`tests/test_disguises.py`): split quotes, variables, base64, other
+languages (Python, Node, Ruby, Perl, awk), programs that run other programs (`find -exec`, `xargs`, `tar
+--checkpoint-action`, `zip -TT`, `vim -c`, `make`, `git` aliases), and data sent out through `curl`, `wget`, `nc` and DNS
+lookups. 47 were already stopped. The one that wasn't, changing how the shell splits words (`IFS=_ eval 'rm_-rf_~'`), is
+now stopped too. Ordinary uses of `IFS` (`while IFS= read -r line`) are left alone.
+
 ## 0.32.0 (2026-12-21)
 
 **Commands written into files that run later**
