@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.33.1 (2026-12-21)
+
+- Mac: writing a file under `/home` was taken for changing a system file, because on a Mac `/home` leads into
+  `/System/Volumes/Data`. That is where a Mac keeps everyone's own files, so it no longer counts as the system.
+  Found by the macOS test run of 0.33.0. Projects under `/Users`, where Macs keep them, were not affected.
+
 ## 0.33.0 (2026-12-21)
 
 **Disguised commands**
