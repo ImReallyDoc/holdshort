@@ -51,3 +51,10 @@ def test_a_dangerous_write_is_a_question(tool, inp):
 def test_an_ordinary_write_is_left_alone(tool, inp):
     outcome, why = _judge(tool, inp)
     assert outcome == "pass", (inp["file_path"], outcome, why)
+
+
+def test_a_mac_users_own_files_are_not_system_files():
+    from holdshort import hooks
+    assert not hooks._SYSTEM_FILE.search("/System/Volumes/Data/home/u/project/src/app.py")      # where /home leads on a Mac
+    assert hooks._SYSTEM_FILE.search("/System/Library/LaunchDaemons/x.plist")
+    assert hooks._SYSTEM_FILE.search("/etc/hosts") and hooks._SYSTEM_FILE.search("C:/Windows/System32/drivers/etc/hosts")
