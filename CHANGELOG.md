@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.28.0 (2026-12-21)
+
+**Ready to be free and open source**
+
+Holdshort is now free and open source (Apache 2.0) on your own computers. Holdshort Cloud is the paid part, for teams, and its Team and Business plans are free during early access.
+
+- **`holdshort check "rm -rf ~"` answered ALLOW.** `check` judged a tool-server call *named* "rm -rf ~", not the shell command, and said "looks read-only". Anyone trying Holdshort that way would have concluded it lets `rm -rf ~` through. A command with spaces is now judged as a shell command, exactly as the hooks judge it, and nothing is run or logged (`--shell` does the same for a one-word command such as `ls`).
+- **Holdshort Cloud: early access.** While `HOLDSHORT_EARLY_ACCESS` is on (the default), the pricing page offers Team and Business free, signing up for one gives that plan with nothing charged, and the billing page says so. Turn it off when paid plans start; organizations already on early access keep it until changed.
+- **The README's status line was out of date.** It said every change is tested on Linux, macOS and Windows; the automatic macOS and Windows runs last passed at 0.14.0. It now says so, and says no real coding-agent session has yet been run through Holdshort.
+- **For contributors:** CONTRIBUTING.md, and issue forms for a missed attack, a false alarm and a bug, with security problems sent to a private report instead.
+
+Before making the repository public, the whole tree and its history were checked for secrets and personal data: the only key-shaped strings are the fakes the tests use, and the repository on GitHub holds exactly the published files.
+
 ## 0.27.0 (2026-12-21)
 
 **First run on a machine nobody had touched: a fresh GitHub Codespace**

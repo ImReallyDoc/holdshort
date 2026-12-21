@@ -6,7 +6,9 @@ Coding agents ask permission all day, so people stop reading the question and cl
 
 **The numbers, including where it loses.** Across eleven rounds of test commands written fresh each time, Holdshort interrupted 42 of 461 everyday actions on first try, and a competing guard run as installed interrupted 366. On 548 fresh attack commands Holdshort stopped 324 on first try and the other guard 540. Every miss was fixed afterwards and the current version stops all 548, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](bench/README.md).
 
-> **Status: early preview, not yet used in a real working week.** Every change is tested on Linux, macOS and Windows: the test suite, the real installer for each system, the lock-down scripts, the server image, and a call-by-call comparison with a direct connection to three official MCP servers. That is test machines, not people's computers. See [Honest limits](#honest-limits).
+> **Status: early preview, not yet used in a real working week.** The test suite (1,236 tests), the attack test and the scoreboard run on Linux for every change, and version 0.27.0 also passed on a fresh GitHub Codespace. The automatic runs on macOS and Windows last passed at 0.14.0; until they run again, treat macOS and Windows as less tested. No one has yet run a real coding-agent session through it. See [Honest limits](#honest-limits).
+
+**Free and open source.** Holdshort on your own computers is free under the Apache 2.0 license, with no account. [Holdshort Cloud](#holdshort-cloud-every-computer-and-server-one-dashboard) is the paid part, for running it across a team; during early access its Team and Business plans are free too.
 
 ![Holdshort's dashboard: what it checked today, what it held for you and what it refused](docs/screenshots/dashboard.png)
 
@@ -320,7 +322,7 @@ Holdshort Cloud is the web app for businesses. It includes:
 - **One fleet policy**, with templates for law firms, clinics, accounting, retail and software teams.
 - **Every device and AI tool in one place**, plus a **compliance report** for auditors and cyber insurers.
 - **Teams and roles**, and **multiple organizations per login** for IT providers.
-- **Subscriptions** (Free, Team, Business) through Stripe.
+- **Plans:** Free (2 devices), Team and Business, through Stripe. While `HOLDSHORT_EARLY_ACCESS` is on (the default), Team and Business are free for whoever asks, and nothing is charged.
 - **Quantum-safe:** policies, approval decisions and audit trails are signed with ML-DSA-65 (NIST FIPS 204) plus Ed25519.
 
 Adding a computer is one line, copied from the Devices page:
@@ -366,6 +368,8 @@ AI app  <-- stdin/stdout -->  holdshort run  <-- stdio or HTTPS -->  real MCP se
 Holdshort's own security was reviewed and the findings fixed. The full threat model, every defense and the remaining limits are in **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)**. To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## Development
+
+Reports of misses and false alarms are the most useful help: see **[CONTRIBUTING.md](CONTRIBUTING.md)**. To try a command safely, `holdshort check "<command>"` says what Holdshort would do without running it.
 
 ```bash
 pip install -e ".[dev]" ./cloud
