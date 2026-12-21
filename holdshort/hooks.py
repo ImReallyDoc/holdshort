@@ -2284,6 +2284,46 @@ def hook_files() -> list[tuple[str, Path]]:
             ("windsurf", home / ".codeium/windsurf/hooks.json")]
 
 
+# The program each app installs. Its settings folder only appears the first time the app is opened, so an app that is
+# installed but not yet opened would otherwise be skipped: then its first session runs with nothing checking it.
+AGENT_PROGRAMS = {"claude-code": ("claude",), "codex": ("codex",), "cursor": ("cursor-agent",), "gemini": ("gemini",),
+                  "copilot": ("copilot",), "droid": ("droid",)}
+
+
+def _program_dirs() -> list[str]:
+    """PATH, plus the places these programs are usually installed: an app opened from the Finder has almost no PATH."""
+    home = str(Path.home())
+    extra = [f"{home}/.local/bin", f"{home}/.claude/local", f"{home}/.npm-global/bin", f"{home}/.bun/bin", f"{home}/.volta/bin",
+             "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    try:
+        nvm = Path(home, ".nvm", "versions", "node")
+        extra += [str(d / "bin") for d in sorted(nvm.iterdir())[-3:]] if nvm.is_dir() else []
+    except OSError:
+        pass
+    seen, out = set(), []
+    for d in os.environ.get("PATH", "").split(os.pathsep) + extra:
+        if d and d not in seen:
+            seen.add(d)
+            out.append(d)
+    return out
+
+
+def agent_installed(agent: str) -> bool:
+    """Is this app's program on this computer, opened or not?"""
+    exts = [e.lower() for e in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(os.pathsep) if e] if os.name == "nt" else [""]
+    for d in _program_dirs():
+        for name in AGENT_PROGRAMS.get(agent, ()):
+            for ext in exts:
+                if os.path.isfile(os.path.join(d, name + ext)):
+                    return True
+    return False
+
+
+def agents_here() -> list[tuple[str, Path]]:
+    """The apps to put Holdshort in front of: those with a settings folder, and those installed but never opened."""
+    return [(a, p) for a, p in hook_files() if p.parent.is_dir() or agent_installed(a)]
+
+
 def _is_ours(entry) -> bool:
     text = json.dumps(entry)
     return HOOK_MARK in text or OLD_HOOK_MARK in text

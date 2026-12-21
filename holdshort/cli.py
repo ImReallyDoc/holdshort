@@ -269,8 +269,8 @@ def _targets(arg: str | None) -> list[tuple[str, Path]]:
 
 
 def _hook_targets(only: str | None) -> list[tuple[str, Path]]:
-    from .hooks import hook_files
-    return [(agent, p) for agent, p in hook_files() if p.parent.is_dir() and only in (None, agent)]
+    from .hooks import agents_here
+    return [(agent, p) for agent, p in agents_here() if only in (None, agent)]
 
 
 _NOT_SET_UP: list[str] = []      # apps whose settings file could not be read the last time hooks were added
@@ -938,8 +938,8 @@ def cmd_doctor(a) -> int:
                 ok = False
                 print(f"  ! {app} / {name}: NOT protected. Fix: holdshort wrap")
 
-    from .hooks import AGENTS, hook_files, hook_python, installed
-    agents = [(a_, p) for a_, p in hook_files() if p.parent.is_dir()]
+    from .hooks import AGENTS, agents_here, hook_python, installed
+    agents = agents_here()
     if agents:
         print("\nCoding agents (their built-in tools: shell commands, file edits, web fetches):")
     for agent, path in agents:
