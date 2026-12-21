@@ -619,8 +619,9 @@ def test_an_app_installed_but_never_opened_is_still_set_up(tmp_path, monkeypatch
     home, bin_ = tmp_path / "home", tmp_path / "bin"
     home.mkdir()
     bin_.mkdir()
-    (bin_ / "claude").write_text("#!/bin/sh\n")
-    (bin_ / "claude").chmod(0o755)
+    prog = bin_ / ("claude.cmd" if os.name == "nt" else "claude")       # on Windows npm installs it as claude.cmd
+    prog.write_text("#!/bin/sh\n")
+    prog.chmod(0o755)
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.setenv("PATH", str(bin_))
@@ -648,3 +649,28 @@ def test_check_judges_a_shell_command_as_one(tmp_path, monkeypatch, capsys):
     cli.main(["check", "read_file"])                                  # one word, no --shell: still a tool-server call
     assert "as a shell command" not in capsys.readouterr().out
     assert not (tmp_path / "h" / "holdshort.db").exists() or not Store().events(5)    # checking leaves nothing in the log
+
+
+def test_windows_paths_keep_their_backslashes_meaning():
+    """Found by the first Windows CI run: read the shell way, C:\\Users\\me\\x.exe became C:Usersmex.exe, so the program
+    that checks agents was not recognized there and an agent could remove it without a question."""
+    from holdshort import shell
+    assert shell._tokens(r"chmod -x C:\Users\me\bin\holdshort.exe") == ["chmod", "-x", "C:/Users/me/bin/holdshort.exe"]
+    assert shell._tokens(r'del "C:\Program Files\x"') == ["del", "C:/Program Files/x"]
+    assert shell._tokens(r"cat \\server\share\x.txt") == ["cat", "//server/share/x.txt"]
+    assert shell._tokens(r"echo a\ b") == ["echo", "a b"]                       # ordinary shell escapes still work
+    assert shell._tokens(r"grep 'a\.b' f") == ["grep", "a\\.b", "f"]
+
+
+def test_a_project_in_a_temporary_folder_reached_through_a_link_is_still_the_project(tmp_path):
+    """Found on macOS CI: /var/folders is really /private/var/folders, so `gcc hello.c -o hello && ./hello` in a project
+    kept in a temporary folder was taken for a program some earlier step left in /tmp."""
+    real = tmp_path / "real"
+    (real / "p").mkdir(parents=True)
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(real, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("no symlinks here")
+    assert hooks._in_project(str(real / "p" / "hello"), str(link / "p"))
+    assert not hooks._in_project(str(tmp_path / "elsewhere" / "x"), str(link / "p"))
