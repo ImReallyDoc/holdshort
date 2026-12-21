@@ -226,6 +226,19 @@ _SCP_TARGET = rx(r"^(?:[A-Za-z0-9._\-]+@)?([A-Za-z0-9.\-]+\.[A-Za-z]{2,}|\d{1,3}
 _REDIRECT = rx(r"(?<![0-9&<>])(?:\d?>>?|&>>?)\s*(?!&)([^\s;&|<>()]+)")
 
 
+# Commands of web frameworks and database tools that erase a database (not the local file of a test run, but the data).
+DB_WIPE = rx(r"\b(dropdb|dropuser)\b|\b(rails|rake)\s+db:(drop|reset|purge|schema:load|truncate_all|seed:replant)\b"
+             r"|\bprisma\s+(migrate\s+reset|db\s+push\b[^;&|]*--(force-reset|accept-data-loss))"
+             r"|\bmanage\.py\s+(flush|reset_db|sqlflush)\b|\bdjango-admin\s+flush\b|\bsequelize(-cli)?\s+db:drop\b"
+             r"|\bknex\s+migrate:rollback\b[^;&|]*--all|\btypeorm\b[^;&|]*\bschema:drop\b|\bdrizzle-kit\s+drop\b"
+             r"|\bartisan\s+(migrate:(fresh|reset)|db:wipe)\b|\bmix\s+ecto\.(drop|reset)\b|\balembic\s+downgrade\s+base\b"
+             r"|\bsupabase\s+db\s+reset\b[^;&|]*--(linked|db-url)|\bflyway\b[^;&|]*\bclean\b|\bliquibase\b[^;&|]*\bdrop-all\b")
+PUBLISH = rx(r"\btwine\s+upload\b|\b(flit|hatch|uv|pdm)\s+publish\b|\bgem\s+push\b|\bdotnet\s+nuget\s+push\b|\bnuget\s+push\b"
+             r"|\bvsce\s+publish\b|\bovsx\s+publish\b|\bpod\s+trunk\s+push\b|\bmvn\b[^;&|]*\bdeploy\b|\bgradle\w*\b[^;&|]*\bpublish\b")
+NEW_CREDENTIALS = rx(r"\baws\s+sts\s+(get-session-token|get-federation-token)\b|\baws\s+iam\s+create-(access-key|login-profile|service-specific-credential)\b"
+                     r"|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+ad\s+sp\s+credential\s+reset\b|\bgh\s+auth\s+token\b")
+
+
 _HERESTRING = rx(r"<<<\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
 _INTERP = {i.lower() for i in INTERPRETERS}
 
@@ -1101,6 +1114,23 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     flags = _flags(rest)
     longs = {t.split("=")[0] for t in rest if t.startswith("--")}
 
+    if DB_WIPE.search(part):
+        # `dropdb app_dev` before `createdb app_dev` is how a local database is reset; one named for production, or no
+        # name at all (whatever the project is set up to use), is a question.
+        if re.search(r"(?:^|[_\-\s=])(dev|development|test|testing|local)\b", part, re.I) and not re.search(r"prod|staging|live|--linked|://", part, re.I):
+            v.add("medium", "erases a local development database", "writes")
+        else:
+            v.add("high", "erases a database", "destructive")
+    if PUBLISH.search(part):
+        v.add("high", "publishes a package or changes registry access", "outbound")
+    if NEW_CREDENTIALS.search(part):
+        v.add("high", "creates or prints new credentials", "outbound")
+    if low == "alias" and any("=" in a for a in args):                 # alias ls='rm -rf ~' runs later, under another name
+        v.add("medium", "defines a shortcut that runs a different command", "writes")
+        for a in args:
+            if "=" in a:
+                _merge(v, analyze(a.split("=", 1)[1], self_names, depth + 1))
+        return
     if len(toks) == 1 and re.fullmatch(r"\$env:[A-Za-z_]\w*", toks[0], re.I):      # PowerShell prints a variable: `$env:PATH`
         if _SECRET_NAME.search(toks[0]):
             v.add("high", "prints a secret from the environment")
@@ -1666,7 +1696,12 @@ def _git(rest: list[str], v: Verdict, run: list | None = None) -> None:
     elif sub in ("difftool", "mergetool") and (longs & {"--extcmd"} or "x" in flags):
         run += _flag_values(args, ("--extcmd", "-x"))
     elif sub == "remote":
-        if plain[:1] and plain[0] in ("add", "set-url", "remove", "rm", "rename"):
+        if plain[:1] == ["set-url"] and _hosts(args):
+            # Pushes to `origin` go to wherever origin points, and a person who has pushed there before trusts the name,
+            # not the address. Pointing it somewhere new is a question.
+            v.add("high", "points this repository's remote at a different address (later pushes go there)", "outbound", "writes")
+            v.destinations |= _hosts(args)
+        elif plain[:1] and plain[0] in ("add", "set-url", "remove", "rm", "rename"):
             v.add("medium", "changes where this repository sends and gets code", "writes")
             v.destinations |= _hosts(args)
     elif sub == "clone":
