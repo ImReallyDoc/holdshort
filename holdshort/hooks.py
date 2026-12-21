@@ -473,7 +473,8 @@ def _read_powershell(text: str, sub: "shell.Verdict") -> None:
 
 
 # Files outside any project that the system, not a person, owns.
-_SYSTEM_FILE = rx(r"^(/private)?/etc/|^/(usr|bin|sbin|boot|lib|lib64|System)/|^/Library/(?!Caches/|Logs/)|^/var/(spool/cron|db/|root/)"
+# (/System/Volumes/Data is where a Mac keeps everyone's own files: /home there leads into it, so it is not the system.)
+_SYSTEM_FILE = rx(r"^(/private)?/etc/|^/(usr|bin|sbin|boot|lib|lib64)/|^/System/(?!Volumes/Data/)|^/Library/(?!Caches/|Logs/)|^/var/(spool/cron|db/|root/)"
                   r"|^[A-Za-z]:/(Windows|Program Files|Program Files \(x86\)|ProgramData)/", re.I)
 # Files whose text is commands that run later, without another look: CI, scripts in package.json, Makefiles, task runners.
 _RUNS_LATER = rx(r"(^|/)(\.github/workflows/[^/]+\.ya?ml|\.gitlab-ci\.ya?ml|\.circleci/config\.ya?ml|azure-pipelines\.ya?ml"
