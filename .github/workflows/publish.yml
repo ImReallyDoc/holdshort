@@ -1,0 +1,50 @@
+# Publishes Holdshort to PyPI. No password or token is stored anywhere: PyPI trusts this workflow ("trusted
+# publishing"), set up once on PyPI for the project holdshort, owner ImReallyDoc, repository holdshort, workflow
+# publish.yml, environment pypi. Run it from the Actions tab ("Run workflow") or by publishing a GitHub release.
+name: publish to PyPI
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build
+        run: |
+          python -m pip install --upgrade build twine
+          python -m build
+          python -m twine check dist/*
+      - name: Check it works from the built package
+        run: |
+          python -m venv /tmp/try
+          /tmp/try/bin/pip install dist/*.whl
+          cd /tmp && /tmp/try/bin/holdshort --version && /tmp/try/bin/holdshort prove
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/holdshort/
+    permissions:
+      id-token: write          # the short-lived proof PyPI checks instead of a password
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
