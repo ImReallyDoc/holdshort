@@ -15,8 +15,7 @@ Coding agents ask permission all day, so people stop reading the question and cl
 ## See what it would have done with your last month, before installing anything into your apps
 
 ```bash
-git clone https://github.com/ImReallyDoc/holdshort && cd holdshort
-pip install .        # Python 3.11+, no other dependencies
+pip install holdshort   # Python 3.11+, no other dependencies
 holdshort replay     # reads your past Claude Code sessions; changes nothing
 ```
 
@@ -25,8 +24,7 @@ It tells you how many of your own past actions would have run without a word, ho
 ## Try it in one minute
 
 ```bash
-git clone https://github.com/ImReallyDoc/holdshort && cd holdshort
-pip install .        # Python 3.11+, no other dependencies
+pip install holdshort   # Python 3.11+, no other dependencies
 holdshort demo
 ```
 
