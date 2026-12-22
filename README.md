@@ -4,13 +4,13 @@
 
 Coding agents ask permission all day, so people stop reading the question and click yes, or switch the questions off. Holdshort reads each action before it happens, the shell command itself and not just words in it. Routine work runs without a word. Publishing, sending, deleting and changing the system wait for you. A short list, such as `curl … | sh` or wiping your home folder, is refused outright. It works with Claude Code, Codex, Cursor, Gemini CLI and Copilot CLI, and in front of any MCP server. It runs on macOS, Linux and Windows, and reads PowerShell and cmd commands as well as bash.
 
-**The numbers, including where it loses.** Across eleven rounds of test commands written fresh each time, Holdshort interrupted 42 of 461 everyday actions on first try, and a competing guard run as installed interrupted 366. On 548 fresh attack commands Holdshort stopped 324 on first try and the other guard 540. Every miss was fixed afterwards and the current version stops all 548, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](bench/README.md).
+**The numbers, including where it loses.** Across eleven rounds of test commands written fresh each time, Holdshort interrupted 42 of 461 everyday actions on first try, and a competing guard run as installed interrupted 366. On 548 fresh attack commands Holdshort stopped 324 on first try and the other guard 540. Every miss was fixed afterwards and the current version stops all 548, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](https://github.com/ImReallyDoc/holdshort/blob/main/bench/README.md).
 
 > **Status: early preview, not yet used in a real working week.** About 1,400 tests, the attack test and the scoreboard run on Linux, macOS and Windows for every change, including Windows PowerShell and cmd commands. No one has yet run a real coding-agent session through it for a week. See [Honest limits](#honest-limits).
 
 **Free and open source.** Holdshort on your own computers is free under the Apache 2.0 license, with no account. [Holdshort Cloud](#holdshort-cloud-every-computer-and-server-one-dashboard) is the paid part, for running it across a team; during early access its Team and Business plans are free too.
 
-![Holdshort's dashboard: what it checked today, what it held for you and what it refused](docs/screenshots/dashboard.png)
+![Holdshort's dashboard: what it checked today, what it held for you and what it refused](https://raw.githubusercontent.com/ImReallyDoc/holdshort/main/docs/screenshots/dashboard.png)
 
 ## See what it would have done with your last month, before installing anything into your apps
 
@@ -171,7 +171,7 @@ Most of what a coding agent does never touches an MCP server: it runs terminal c
 - File changes, single-file deletes and deletes of small folders (up to 200 files and 50 MB) can be undone with `holdshort undo`, one file at a time or a whole agent session at once (`holdshort undo --session`): every file goes back to how it was before that session first touched it. Files the session created are listed and left alone; Holdshort never deletes.
 - If nobody is at the terminal, the question goes to the dashboard or your phone.
 
-Details, per-app behavior and limits: **[docs/CODING_AGENTS.md](docs/CODING_AGENTS.md)**.
+Details, per-app behavior and limits: **[docs/CODING_AGENTS.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md)**.
 
 ## Why
 
@@ -335,7 +335,7 @@ curl -fsSL https://YOUR-HOLDSHORT-CLOUD/install.sh | sh -s -- --connect XXXX-XXX
 & ([scriptblock]::Create((irm https://YOUR-HOLDSHORT-CLOUD/install.ps1))) -Connect XXXX-XXXX-XXXX-XXXX
 ```
 
-Hosting on Cloudflare (recommended): see **[docs/CLOUDFLARE.md](docs/CLOUDFLARE.md)**. It uses Cloudflare Tunnel, needs no open ports, and keeps traffic post-quantum on every hop. Or run your own server with automatic HTTPS:
+Hosting on Cloudflare (recommended): see **[docs/CLOUDFLARE.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CLOUDFLARE.md)**. It uses Cloudflare Tunnel, needs no open ports, and keeps traffic post-quantum on every hop. Or run your own server with automatic HTTPS:
 
 ```bash
 cd deploy && HOLDSHORT_DOMAIN=holdshort.yourcompany.com docker compose up -d
@@ -346,7 +346,7 @@ To run it locally for development: `pip install -e . ./cloud && holdshort-cloud`
 
 ## For companies
 
-Holdshort supports an **organization policy** that IT deploys centrally. It sets a floor employees can't loosen and can't switch off. Holdshort also has a continuous JSONL feed for your SIEM, webhooks for your security channel, and `holdshort doctor` as a compliance check. See **[docs/DEPLOYING.md](docs/DEPLOYING.md)**.
+Holdshort supports an **organization policy** that IT deploys centrally. It sets a floor employees can't loosen and can't switch off. Holdshort also has a continuous JSONL feed for your SIEM, webhooks for your security channel, and `holdshort doctor` as a compliance check. See **[docs/DEPLOYING.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/DEPLOYING.md)**.
 
 ## How it works
 
@@ -365,11 +365,11 @@ AI app  <-- stdin/stdout -->  holdshort run  <-- stdio or HTTPS -->  real MCP se
 - **Approving a shell tool gives up the guarantees.** An approved shell can do anything your account can.
 - **Reading shell commands is pattern matching, not a sandbox.** Holdshort understands the common ways to hide a command; an unusual spelling is treated as an unknown program, which is allowed and logged by default.
 
-Holdshort's own security was reviewed and the findings fixed. The full threat model, every defense and the remaining limits are in **[docs/THREAT_MODEL.md](docs/THREAT_MODEL.md)**. To report a vulnerability, see [SECURITY.md](SECURITY.md).
+Holdshort's own security was reviewed and the findings fixed. The full threat model, every defense and the remaining limits are in **[docs/THREAT_MODEL.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/THREAT_MODEL.md)**. To report a vulnerability, see [SECURITY.md](https://github.com/ImReallyDoc/holdshort/blob/main/SECURITY.md).
 
 ## Development
 
-Reports of misses and false alarms are the most useful help: see **[CONTRIBUTING.md](CONTRIBUTING.md)**. To try a command safely, `holdshort check "<command>"` says what Holdshort would do without running it.
+Reports of misses and false alarms are the most useful help: see **[CONTRIBUTING.md](https://github.com/ImReallyDoc/holdshort/blob/main/CONTRIBUTING.md)**. To try a command safely, `holdshort check "<command>"` says what Holdshort would do without running it.
 
 ```bash
 pip install -e ".[dev]" ./cloud

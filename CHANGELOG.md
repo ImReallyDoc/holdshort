@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.34.0 (2026-12-22)
+
+**On PyPI: `pip install holdshort`**
+
+- Published to PyPI by GitHub Actions with trusted publishing (`.github/workflows/publish.yml`): no password or token is
+  stored anywhere.
+- The package no longer installs a `belay` command or module. "belay" is another project's name on PyPI, and having both
+  installed would let one overwrite the other. Setups from before the rename are moved over by `holdshort wrap`.
+- The package page on PyPI has a description, links, keywords and classifiers, and the README's screenshot and links
+  work there too.
+
 ## 0.33.1 (2026-12-21)
 
 - Mac: writing a file under `/home` was taken for changing a system file, because on a Mac `/home` leads into

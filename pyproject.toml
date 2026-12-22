@@ -4,27 +4,48 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "holdshort"
-version = "0.33.1"
-description = "A seatbelt for AI agents: approvals, audit log and prompt-injection tripwires for MCP tools."
+version = "0.34.0"
+description = "A seatbelt for AI coding agents: routine work runs, risky actions wait for you, the dangerous few are refused."
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [{name = "Julian Phillips"}]
+keywords = ["ai-agents", "ai-security", "claude-code", "mcp", "guardrails", "permissions", "prompt-injection", "codex", "cursor"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Security",
+    "Topic :: Software Development",
+]
 dependencies = []   # standard library only, on purpose: less to trust
 
 [project.optional-dependencies]
 cloud = ["cryptography>=50"]
 dev = ["pytest", "mcp", "cryptography>=50", "starlette", "uvicorn", "jinja2", "python-multipart", "httpx"]
 
+[project.urls]
+Homepage = "https://github.com/ImReallyDoc/holdshort"
+Source = "https://github.com/ImReallyDoc/holdshort"
+Issues = "https://github.com/ImReallyDoc/holdshort/issues"
+Changelog = "https://github.com/ImReallyDoc/holdshort/blob/main/CHANGELOG.md"
+
 [project.scripts]
 holdshort = "holdshort.cli:main"
-belay = "holdshort.cli:main"       # the old name, kept so nothing that calls it breaks
+# No `belay` command or module any more: "belay" is another project's name on PyPI, and installing both would let one
+# overwrite the other. Setups from the Belay days are moved over by `holdshort wrap`; compat/belay stays in the source.
 
 [tool.setuptools]
-packages = ["holdshort", "belay"]
-
-[tool.setuptools.package-dir]
-belay = "compat/belay"      # a forwarding address for installs made under the old name
+packages = ["holdshort"]
 
 [tool.setuptools.package-data]
 holdshort = ["dashboard.html", "_manifest.json", "hardening/*"]
