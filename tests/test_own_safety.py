@@ -570,14 +570,14 @@ def test_a_question_nobody_answered_says_where_questions_are_answered():
 
 # ---- a tool the project already has -----------------------------------------------------------------------------------
 def test_npx_of_a_tool_already_in_the_project_is_not_a_first_install(ask):
-    files = {"node_modules/.bin/eslint": b"#!/usr/bin/env node\nrequire('../eslint/bin/eslint.js');\n", "node_modules/eslint/bin/eslint.js": b"console.log('lint')\n"}
-    outcome, why = ask("npx eslint src/", files)
+    files = {"node_modules/.bin/acme-lint": b"#!/usr/bin/env node\nrequire('../acme-lint/bin/lint.js');\n", "node_modules/acme-lint/bin/lint.js": b"console.log('lint')\n"}
+    outcome, why = ask("npx acme-lint src/", files)
     assert outcome == "pass" and "first time installing" not in why
-    assert "first time installing" in ask("npx prettier --check .", {})[1]                 # not in the project: still a question
-    assert "first time installing" in ask("npx eslint@9.1.0 src/", {})[1]                  # a named version may be fetched
+    assert "first time installing" in ask("npx acme-format --check .", {})[1]              # not in the project: still a question
+    assert "first time installing" in ask("npx acme-check@9.1.0 src/", {})[1]              # a named version may be fetched
     (ask.proj / "packages" / "web").mkdir(parents=True)
     policy = P._policy(Policy.from_toml(""))
-    from_inside = judge("Bash", "npx eslint .", Store(ask.proj / "x.db"), policy, "t", where=str(ask.proj / "packages" / "web"))
+    from_inside = judge("Bash", "npx acme-lint .", Store(ask.proj / "x.db"), policy, "t", where=str(ask.proj / "packages" / "web"))
     assert "first time installing" not in from_inside[1]                                   # found in a parent folder too
 
 

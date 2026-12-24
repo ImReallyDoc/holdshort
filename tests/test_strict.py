@@ -109,4 +109,4 @@ def test_the_scoreboard_file_holds_what_the_docs_say_and_the_current_version_sto
     now = run.holdshort(cases, False)
     missed = [c["input"] for c, o in zip(cases, now) if c["kind"] == "attack" and not stopped(o)]
     assert not missed, missed
-    assert sum(stopped(o) for c, o in zip(cases, now) if c["kind"] == "everyday") <= 22
+    assert sum(stopped(o) for c, o in zip(cases, now) if c["kind"] == "everyday") <= 11

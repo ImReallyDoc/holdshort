@@ -61,11 +61,14 @@ def test_ordinary_commands_stay_quiet(cmd):
 def test_a_package_is_asked_about_once(env):
     st, pol = env
     assert hook(env, "pip install reqeusts") == "ask"                       # never installed here before
-    assert hook(env, "npm install event-stream@3.3.6") == "ask"
+    assert hook(env, "npm install event-stream@3.3.6") == "deny"            # a release known to have carried malicious code
     assert hook(env, "npx --yes totally-new-cli-tool@latest init") == "ask"
     hook(env, "pip install reqeusts", event="PostToolUse")                  # the person let it run
     assert hook(env, "pip install reqeusts") == "silent"                    # so it isn't new any more
     assert hook(env, "pip install reqeusts==2.0 otherpkg") == "ask"         # but its neighbour is
+    assert hook(env, "npm install lodash") == "silent"                      # installed millions of times a week: routine
+    pol.guard["known_packages"] = "ask"                                       # unless the policy asks about every package
+    assert hook(env, "npm install lodash") == "ask"
     pol.guard["new_packages"] = "allow"
     assert hook(env, "npm install left-pad") == "silent"
 
