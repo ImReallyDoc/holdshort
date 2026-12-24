@@ -343,3 +343,21 @@ def test_stopping_the_background_checker_counts_as_switching_holdshort_off():
     for cmd in ("pkill -f hook-server", "killall holdshort-hook", "pgrep -f hook-server | xargs kill"):
         assert shell.analyze(cmd).risk == "critical", cmd
     assert shell.analyze("grep hook-server notes.txt").risk not in ("high", "critical")
+
+
+# ---- the split stays as designed: Rust carries messages, Python decides -------------------------------------------
+def test_the_rust_program_only_carries_messages_and_never_decides():
+    """holdshort-hook must stay a messenger: every rule lives once, in Python. If this fails, a decision (or something
+    to decide with) was added to the Rust side; put it in Python instead, where the plain hook and the checker share it."""
+    src = (ROOT / "fast" / "src" / "main.rs").read_text()
+    code = "\n".join(line.split("//")[0] for line in src.splitlines())          # comments may talk about anything
+    for word in ("permissionDecision", '"deny"', '"allow"', '"ask"', '"block"', "decision", "rm -rf", "curl", "regex",
+                 "serde", "json", "policy", ".toml", "holdshort.db", "sqlite"):
+        assert word.lower() not in code.lower(), f"holdshort-hook mentions {word!r}: rules belong in Python"
+    cargo = (ROOT / "fast" / "Cargo.toml").read_text()
+    deps = cargo.split("[dependencies]", 1)[1].split("[", 1)[0]
+    assert not [l for l in deps.splitlines() if l.strip() and not l.strip().startswith("#")], "no crates: nothing extra to trust"
+    # What it prints is only ever the checker's own answer, or the plain hook's (which writes for itself).
+    writes = [l.strip() for l in code.splitlines() if "write_all(" in l or "print" in l]
+    assert all("&out" in w or "&err" in w or "input" in w or "eprintln!(\"holdshort-hook:" in w or "request" in w
+               for w in writes), writes
