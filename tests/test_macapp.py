@@ -184,11 +184,13 @@ def test_opening_it_twice_at_once_does_not_end_in_an_error_window(app, tmp_path)
                                  cwd=str(tmp_path)) for _ in range(2)]
         said = [p.communicate(timeout=180)[0] for p in both]
         log = (tmp_path / ".holdshort/app.log").read_text()
+        if [p.returncode for p in both] != [0, 0] or "couldn't be updated" in "".join(said):
+            print("SAID:", said, "\nLOG:\n" + log)        # in full: an assertion message would be cut short
         assert [p.returncode for p in both] == [0, 0] and "couldn't be updated" not in "".join(said), (said, log)
         # Either the second copy found the first still at work and left it to it, or (on a fast machine) the first had
         # already finished. Both are fine; what must not happen is two updates over each other.
         assert "already running" in log or log.count("updated ") == 1, log
-        assert not (tmp_path / ".holdshort/app.lock").exists()            # and the lock is not left behind
+        assert not os.path.lexists(tmp_path / ".holdshort/app.lock")      # and the lock is not left behind
     finally:
         stop(tmp_path)
 
@@ -199,37 +201,75 @@ def _set_up_once(app, home, port):
     return home / ".holdshort"
 
 
-def test_a_lock_held_by_a_running_copy_is_left_alone(app, tmp_path):
+@pytest.mark.parametrize("kind", ["link", "folder from 0.35"])
+def test_a_lock_held_by_a_running_copy_is_left_alone(app, tmp_path, kind):
     port = free_port()
     try:
         data = _set_up_once(app, tmp_path, port)
-        (data / "app.lock").mkdir()
-        (data / "app.lock/pid").write_text(str(os.getpid()))               # this test is alive, so the lock is in use
-        old = time.time() - 3600
-        os.utime(data / "app.lock", (old, old))                            # however old the folder looks
+        lock = data / "app.lock"
+        if kind == "link":
+            os.symlink(str(os.getpid()), lock)                             # this test is alive, so the lock is in use
+        else:
+            lock.mkdir()
+            (lock / "pid").write_text(str(os.getpid()))
+            old = time.time() - 3600
+            os.utime(lock, (old, old))                                     # however old the folder looks
         assert launch(app, tmp_path, "no", port).returncode == 0
         assert (data / "app.log").read_text().rstrip().endswith("already running: left to the other one")
-        assert (data / "app.lock/pid").read_text() == str(os.getpid())    # and it was not taken from its holder
+        held = os.readlink(lock) if kind == "link" else (lock / "pid").read_text()
+        assert held == str(os.getpid())                                    # and it was not taken from its holder
     finally:
         stop(tmp_path)
 
 
-@pytest.mark.parametrize("left", ["a run that died", "a version before the pid was kept"])
+@pytest.mark.parametrize("left", ["a run that died", "a run from 0.35 that died", "a version before the pid was kept",
+                                  "something that is not a number"])
 def test_a_lock_nobody_holds_any_more_is_taken_over(app, tmp_path, left):
     port = free_port()
     try:
         data = _set_up_once(app, tmp_path, port)
-        (data / "app.lock").mkdir()
+        lock = data / "app.lock"
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
         if left == "a run that died":
-            dead = subprocess.Popen([sys.executable, "-c", "pass"])
-            dead.wait()
-            (data / "app.lock/pid").write_text(str(dead.pid))
+            os.symlink(str(dead.pid), lock)
+        elif left == "something that is not a number":
+            os.symlink("x", lock)
         else:
-            old = time.time() - 3600
-            os.utime(data / "app.lock", (old, old))
+            lock.mkdir()
+            if left == "a run from 0.35 that died":
+                (lock / "pid").write_text(str(dead.pid))
+            else:
+                old = time.time() - 3600
+                os.utime(lock, (old, old))
         assert launch(app, tmp_path, "no", port).returncode == 0
         log = (data / "app.log").read_text()
         assert log.rstrip().splitlines()[-1].endswith(": done") and "has the lock" in log.split("----")[-1], log
-        assert not (data / "app.lock").exists()
+        assert not os.path.lexists(lock) and not list(data.glob("app.lock.old.*"))
+    finally:
+        stop(tmp_path)
+
+
+def test_two_runs_that_find_the_same_dead_lock_do_not_both_take_it(app, tmp_path):
+    """The race 0.36 fixed: both saw a lock left by a run that died, and both removed it and made their own."""
+    port = free_port()
+    try:
+        data = _set_up_once(app, tmp_path, port)
+        py = tmp_path / ".holdshort/app/bin/python"
+        init = Path(subprocess.run([str(py), "-P", "-c", "import holdshort; print(holdshort.__file__)"], capture_output=True, text=True,
+                                   cwd=str(tmp_path)).stdout.strip())
+        init.write_text(init.read_text().replace('__version__ = "', '__version__ = "0.0.1-was-'))
+        dead = subprocess.Popen([sys.executable, "-c", "pass"])
+        dead.wait()
+        os.symlink(str(dead.pid), data / "app.lock")
+        env = {"HOME": str(tmp_path), "PATH": os.path.dirname(sys.executable) + ":/usr/local/bin:/usr/bin:/bin",
+               "HOLDSHORT_APP_TEST": "no", "HOLDSHORT_APP_PORT": str(port)}
+        runs = [subprocess.Popen([str(app / "Contents/MacOS/Holdshort")], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 text=True, cwd=str(tmp_path)) for _ in range(3)]
+        said = [p.communicate(timeout=180)[0] for p in runs]
+        log = (data / "app.log").read_text().split("pid", 1)[-1]
+        assert [p.returncode for p in runs] == [0, 0, 0] and "couldn't be updated" not in "".join(said), (said, log)
+        assert log.count("has the lock") == 1 or log.count("updated ") == 1, log
+        assert not os.path.lexists(data / "app.lock")
     finally:
         stop(tmp_path)
