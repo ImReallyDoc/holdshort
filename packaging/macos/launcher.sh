@@ -46,33 +46,47 @@ LOG="$DATA/app.log"
 echo "---- $(date '+%Y-%m-%d %H:%M:%S %z') Holdshort.app $WANT" >> "$LOG"
 
 # One of these at a time. Opened twice in a row, the second would try to update while the first was halfway, fail, and
-# say so in a window. A lock older than ten minutes is from a run that never finished, and is ignored.
-# The lock is a folder holding the number of the run that has it, so it is in use exactly while that run is alive. (It
-# used to go by age alone, and on a busy machine two runs once both took it.)
+# say so in a window.
+# The lock is a symbolic link whose target is the number of the run that holds it: made in one step, so it is never
+# there without its number, and in use exactly while that run is alive. A lock whose run has ended is claimed by moving
+# it aside, which only one run can do; versions up to 0.35 made a folder with the number inside, which is read too.
 LOCK="$DATA/app.lock"
-holder_gone() {
+STALE=""
+lock_free() {                              # may the lock that is there be taken over? Notes what it was in STALE.
   local who
-  who="$(cat "$LOCK/pid" 2>/dev/null)"
-  if [ -z "$who" ]; then                   # just made, number not written yet: give it a moment before judging
-    sleep 1
-    who="$(cat "$LOCK/pid" 2>/dev/null)"
-  fi
-  if [ -n "$who" ]; then
-    ! kill -0 "$who" 2>/dev/null           # that run has ended without tidying up
+  if [ -L "$LOCK" ]; then
+    who="$(readlink "$LOCK" 2>/dev/null)"; STALE="link:$who"
+    case "$who" in ''|*[!0-9]*) return 0;; esac
+    ! kill -0 "$who" 2>/dev/null
+  elif [ -d "$LOCK" ]; then
+    who="$(cat "$LOCK/pid" 2>/dev/null)"; STALE="dir"
+    if [ -z "$who" ]; then sleep 1; who="$(cat "$LOCK/pid" 2>/dev/null)"; fi
+    if [ -n "$who" ]; then ! kill -0 "$who" 2>/dev/null
+    else [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; fi
   else
-    [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]     # no number at all, and old: from a version before this one
+    STALE="gone"; return 0
   fi
 }
-if ! mkdir "$LOCK" 2>/dev/null; then
-  if holder_gone; then
-    rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null
-    mkdir "$LOCK" 2>/dev/null || { echo "already running: left to the other one" >> "$LOG"; exit 0; }
-  else
-    echo "already running: left to the other one" >> "$LOG"; exit 0
+take_lock() {
+  # (a folder from 0.35 first: ln -s onto a folder would put the link inside it and report success)
+  if [ -L "$LOCK" ] || [ ! -d "$LOCK" ]; then ln -s "$$" "$LOCK" 2>/dev/null && return 0; fi
+  lock_free || return 1
+  [ "$STALE" = "gone" ] && { ln -s "$$" "$LOCK" 2>/dev/null; return; }
+  mv "$LOCK" "$LOCK.old.$$" 2>/dev/null || return 1        # another run claimed it first
+  local moved=""
+  if [ -L "$LOCK.old.$$" ]; then moved="link:$(readlink "$LOCK.old.$$" 2>/dev/null)"; elif [ -d "$LOCK.old.$$" ]; then moved="dir"; fi
+  if [ "$moved" != "$STALE" ]; then
+    # What was moved is a lock another run took after we looked: give it back (if nothing has taken its place) and leave.
+    [ "${moved#link:}" != "$moved" ] && ln -s "${moved#link:}" "$LOCK" 2>/dev/null
+    [ "$moved" = "dir" ] && mv "$LOCK.old.$$" "$LOCK" 2>/dev/null
+    rm -f "$LOCK.old.$$" 2>/dev/null
+    return 1
   fi
-fi
-echo "$$" > "$LOCK/pid"
-trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; echo "pid $$: done" >> "$LOG"' EXIT
+  rm -f "$LOCK.old.$$/pid" "$LOCK.old.$$" 2>/dev/null; rmdir "$LOCK.old.$$" 2>/dev/null
+  ln -s "$$" "$LOCK" 2>/dev/null
+}
+take_lock || { echo "already running: left to the other one" >> "$LOG"; exit 0; }
+trap '[ "$(readlink "$LOCK" 2>/dev/null)" = "$$" ] && rm -f "$LOCK"; echo "pid $$: done" >> "$LOG"' EXIT
 echo "pid $$: has the lock" >> "$LOG"
 
 HAVE="$(installed)"
