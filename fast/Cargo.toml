@@ -1,0 +1,16 @@
+[package]
+name = "holdshort-hook"
+version = "0.36.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Hands a coding agent's hook call to Holdshort's background checker; runs the plain Python hook otherwise."
+publish = false
+
+# Standard library only, like the Python side: nothing extra to trust.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
