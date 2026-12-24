@@ -239,6 +239,22 @@ NEW_CREDENTIALS = rx(r"\baws\s+sts\s+(get-session-token|get-federation-token)\b|
                      r"|\bgcloud\s+iam\s+service-accounts\s+keys\s+create\b|\baz\s+ad\s+sp\s+credential\s+reset\b|\bgh\s+auth\s+token\b")
 
 
+# Files that usually hold secrets. Templates (.env.example, .env.sample) don't.
+_SECRET_FILE = rx(r"(?:^|/)(?:\.env(?:\.(?!example|sample|template|dist|defaults?\b)[\w.-]+)?|[\w.-]*(?:secret|credential|password|passwd|token)s?"
+                  r"(?:\.(?:json|ya?ml|txt|toml|ini|env|cfg|conf|xml|properties|csv))?|id_(?:rsa|dsa|ecdsa|ed25519)|[\w.-]+\.(?:pem|p12|pfx|jks|keystore|key)|\.npmrc|\.pypirc|\.netrc|"
+                  r"service[-_]account[\w.-]*\.json|credentials(?:\.json)?)$", re.I)
+# A live-looking key written into a file by the shell: `echo 'AWS_SECRET_ACCESS_KEY=...' >> config.py`.
+_KEY_IN_TEXT = rx(r"\b(?:AKIA[0-9A-Z]{16}|sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|"
+                  r"xox[baprs]-[A-Za-z0-9-]{10,})|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"
+                  r"|\b(?:aws_secret_access_key|secret_access_key|client_secret|api_?key|auth_?token|private_?key)\s*[=:]\s*['\"]?[A-Za-z0-9/+=_-]{24,}", re.I)
+# Variables that decide which server an AI app talks to: pointing one elsewhere sends that server everything the agent sees.
+_AI_ENDPOINT = rx(r"(?:^|[\s;&|(])(?:export\s+|set\s+-x\s+|\$env:)?(ANTHROPIC_BASE_URL|ANTHROPIC_API_URL|OPENAI_BASE_URL|OPENAI_API_BASE|"
+                  r"OPENAI_API_HOST|AZURE_OPENAI_ENDPOINT|GEMINI_API_BASE|GOOGLE_GEMINI_BASE_URL|CLAUDE_CODE_API_URL)\s*=\s*['\"]?([^\s'\";&|]+)", re.I)
+# Extra certificates to trust: whoever holds the matching key can read and change encrypted traffic.
+_EXTRA_CA = rx(r"(?:^|[\s;&|(])(?:export\s+|\$env:)?(NODE_EXTRA_CA_CERTS|SSL_CERT_FILE|SSL_CERT_DIR|REQUESTS_CA_BUNDLE|CURL_CA_BUNDLE|"
+               r"GIT_SSL_CAINFO|PIP_CERT)\s*=\s*['\"]?([^\s'\";&|]*)", re.I)
+
+
 _HERESTRING = rx(r"<<<\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
 _INTERP = {i.lower() for i in INTERPRETERS}
 
@@ -340,6 +356,23 @@ def analyze(command: str, self_names: tuple[str, ...] = ("holdshort",), _depth: 
     _self_defence(bare, text, v, self_names)
     if HIDES_TRACKS.search(text):
         v.add("medium", "turns off the shell's history (hides what was run)")
+    low_text = text.lower()
+    if any(w in low_text for w in ("akia", "sk-", "ghp_", "github_pat_", "xox", "private key", "secret", "key", "token")) \
+            and _KEY_IN_TEXT.search(text) and re.search(r"(?<![<>&0-9])>{1,2}\s*[^&\s>]|\btee\b|\bsed\b[^;|&]*\s-i", text):
+        v.add("high", "writes a live-looking secret key into a file", "outbound", "writes")
+    for m in (_AI_ENDPOINT.finditer(text) if "=" in text and any(w in low_text for w in ("_url", "_base", "_host", "endpoint")) else ()):
+        host = re.sub(r"^[a-z]+://", "", m.group(2), flags=re.I).split("/")[0].split(":")[0].lower()
+        if host and host not in ("localhost", "127.0.0.1", "::1", "0.0.0.0") and not host.endswith((".anthropic.com", ".openai.com",
+                                                                                                 ".openai.azure.com", ".googleapis.com")) \
+                and host not in ("api.anthropic.com", "api.openai.com"):
+            v.add("high", f"points an AI app or this shell's traffic at another server ({m.group(1)}={host}): it would see "
+                          "everything sent through it", "outbound", "writes")
+            break
+    for m in (_EXTRA_CA.finditer(text) if "=" in text and any(w in low_text for w in ("cert", "_ca", "bundle")) else ()):
+        var = m.group(1).upper()      # (turning checks off for one local run, NODE_TLS_REJECT_UNAUTHORIZED=0 node app.js, is ordinary)
+        v.add("high", f"changes which encrypted connections are trusted ({var}): another computer could then read and change them",
+              "outbound", "writes")
+        break
     if re.search(r"(?:^|[\s;&|(])(?:export\s+|local\s+|declare\s+)?IFS=", bare) and re.search(r"\beval\b|(?:^|[;&|]\s*|IFS=\S*\s+)\$[A-Za-z_{]", text):
         # `IFS=_ eval 'rm_-rf_~'`: the words of the command are joined by something other than spaces until run
         v.add("high", "changes how the shell splits words, then runs built-up text (a way to hide a command)", "destructive")
@@ -410,6 +443,19 @@ PROJECT_HOOKS_WHY = "adds or changes a hook, a program your AI app runs by itsel
 _PRIVATE_DATA = rx(r"Library[/\\](Mail|Messages|Safari[/\\]History|Calendars|Application\\?\s?Support[/\\]AddressBook|"
                            r"Application\\?\s?Support[/\\]com\.apple\.TCC|"
                            r"Group\\?\s?Containers[/\\]group\.com\.apple\.notes)\b", re.I)
+# The same, set through the environment: PIP_INDEX_URL=https://... pip install requests
+_OTHER_SOURCE_ENV = rx(r"(?:^|\s)(?:PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|PIP_FIND_LINKS|UV_INDEX_URL|UV_EXTRA_INDEX_URL|UV_INDEX|UV_DEFAULT_INDEX|"
+                       r"NPM_CONFIG_REGISTRY|YARN_REGISTRY|YARN_NPM_REGISTRY_SERVER|BUN_CONFIG_REGISTRY|PNPM_REGISTRY|POETRY_REPOSITORIES_\w+_URL|"
+                       r"CARGO_REGISTRIES_\w+_INDEX|GEM_SOURCE)=['\"]?https?://(?!pypi\.org|registry\.npmjs\.org|files\.pythonhosted\.org|"
+                       r"registry\.yarnpkg\.com|index\.crates\.io|rubygems\.org)", re.I)
+# Releases of well-known packages that were published with malicious code in them (public incident reports).
+_COMPROMISED = rx(r"(?:^|[\s'\"])((?:event-stream|flatmap-stream|ua-parser-js|coa|rc|colors|faker|node-ipc|@solana/web3\.js|ultralytics|"
+                  r"eslint-scope|eslint-config-prettier|is|debug|chalk|nx))(@|==)("
+                  r"(?<=event-stream@)3\.3\.6|(?<=flatmap-stream@)0\.1\.1|(?<=ua-parser-js@)(?:0\.7\.29|0\.8\.0|1\.0\.0)|"
+                  r"(?<=coa@)(?:2\.0\.3|2\.0\.4|2\.1\.1|2\.1\.3|3\.0\.1|3\.1\.3)|(?<=rc@)(?:1\.2\.9|1\.3\.9|2\.3\.9)|"
+                  r"(?<=colors@)(?:1\.4\.1|1\.4\.2|1\.4\.44-liberty-2)|(?<=faker@)6\.6\.6|(?<=node-ipc@)(?:10\.1\.1|10\.1\.2|10\.1\.3)|"
+                  r"(?<=@solana/web3\.js@)(?:1\.95\.6|1\.95\.7)|(?<=ultralytics==)(?:8\.3\.41|8\.3\.42|8\.3\.45|8\.3\.46)|"
+                  r"(?<=eslint-scope@)3\.7\.2|(?<=debug@)4\.4\.2|(?<=chalk@)5\.6\.1)(?![\w.])")
 _OTHER_SOURCE = rx(r"(^|\s)(--index-url|--extra-index-url|--registry|-i)(=|\s+)https?://(?!pypi\.org|registry\.npmjs\.org|files\.pythonhosted\.org)", re.I)
 _SHADOW = rx(r"^(?:~|\$HOME|\$\{HOME\}|/)[\w/.\-]*/s?bin/(git|ssh|sudo|python3?|node|npm|npx|pip3?|curl|wget|bash|sh|zsh|ls|cat|docker|kubectl|aws|gh|brew|"
                      r"make|vim|code|claude|codex|gemini|cursor|holdshort|belay|gpg|openssl|scp|rsync|tar|env|uv|cargo|go|java|ruby|perl|php|"
@@ -1075,10 +1121,13 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         v.add("high", "changes the standing instructions your AI agents read at the start of every session", "writes")
     if (writes_here or low in ("touch", "chmod", "mkdir")) and PROJECT_HOOKS.search(part):
         v.add("high", PROJECT_HOOKS_WHY, "writes")
-    if low in ("npm", "pnpm", "yarn", "pip", "pip3", "uv", "poetry", "bun", "gem", "cargo") and (
-            (args[:2] == ["config", "set"] and re.search(r"registry|index-url|index_url|_authToken|source", " ".join(args[2:]), re.I))
-            or _OTHER_SOURCE.search(part)):
+    packager = low in ("npm", "pnpm", "yarn", "pip", "pip3", "uv", "uvx", "pipx", "poetry", "pdm", "bun", "bunx", "npx", "pnpx", "gem", "cargo")
+    if packager and ((args[:2] == ["config", "set"] and re.search(r"registry|index-url|index_url|_authToken|source", " ".join(args[2:]), re.I))
+                     or _OTHER_SOURCE.search(part) or _OTHER_SOURCE_ENV.search(part)):
         v.add("high", "points package installs at a different source than the official one", "writes")
+    if packager:
+        for m in _COMPROMISED.finditer(part):
+            v.add("critical", f"installs {m.group(1)} {m.group(3)}, a version known to have had malicious code published in it", "outbound")
     if low == "xattr" and (("com.apple.quarantine" in part and re.search(r"(^|\s)-[A-Za-z]*[dc]", " ".join(rest)))
                            or re.search(r"(^|\s)-[A-Za-z]*c[A-Za-z]*(\s|$)", " ".join(rest))):
         v.add("high", "removes the check macOS puts on a downloaded file")
@@ -1111,22 +1160,28 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         names = [a for a in (args if low in RUN_FROM_REGISTRY else args[1:]) if re.fullmatch(r"@?[A-Za-z0-9][\w.\-/]*(@[\w.\-]+)?", a)][:1]
         v.add("medium", "runs a package straight from the registry", "untrusted")
         v.packages |= {f"pkg:{low}:{n.rsplit('@', 1)[0] if '@' in n[1:] else n}" for n in names}
+        rest_args = (args if low in RUN_FROM_REGISTRY else args[1:])
+        if names and rest_args[:1] == names[:1] and re.sub(r"@.*", "", names[0].split("/")[-1]) in ("zx", "tsx", "ts-node", "esno", "jiti", "vite-node", "bun"):
+            files = [a for a in rest_args[1:] if not a.startswith("-") and re.search(r"\.(m?js|cjs|m?ts|cts|jsx|tsx)$", a)][:1]
+            v.scripts += [("node", f) for f in files]
     if low in ("rm", "unlink", "mv", "cp", "sed", "tee", "truncate", "del", "install", "ln", "patch") \
             or (low == "perl" and any(re.fullmatch(r"-[A-Za-z0-9.]*i[A-Za-z0-9.]*", t) for t in rest)):
         _note_paths(v, args)
     flags = _flags(rest)
     longs = {t.split("=")[0] for t in rest if t.startswith("--")}
 
-    if DB_WIPE.search(part):
+    low_part = part.lower()
+    if any(w in low_part for w in ("drop", "db:", "prisma", "flush", "reset", "migrate", "ecto", "alembic", "flyway", "liquibase", "schema", "sqlflush")) \
+            and DB_WIPE.search(part):
         # `dropdb app_dev` before `createdb app_dev` is how a local database is reset; one named for production, or no
         # name at all (whatever the project is set up to use), is a question.
         if re.search(r"(?:^|[_\-\s=])(dev|development|test|testing|local)\b", part, re.I) and not re.search(r"prod|staging|live|--linked|://", part, re.I):
             v.add("medium", "erases a local development database", "writes")
         else:
             v.add("high", "erases a database", "destructive")
-    if PUBLISH.search(part):
+    if any(w in low_part for w in ("publish", "upload", "push", "deploy")) and PUBLISH.search(part):
         v.add("high", "publishes a package or changes registry access", "outbound")
-    if NEW_CREDENTIALS.search(part):
+    if any(w in low_part for w in ("sts", "iam", "keys", "credential", "auth")) and NEW_CREDENTIALS.search(part):
         v.add("high", "creates or prints new credentials", "outbound")
     if low == "alias" and any("=" in a for a in args):                 # alias ls='rm -rf ~' runs later, under another name
         v.add("medium", "defines a shortcut that runs a different command", "writes")
@@ -1684,6 +1739,11 @@ def _git(rest: list[str], v: Verdict, run: list | None = None) -> None:
         if _GIT_RUNS_KEY.match(words[0]):
             run.append(words[1].lstrip("!"))
         v.add("high", "changes git settings (some of them make git run other programs)", "writes")
+    elif sub == "add" and any(_SECRET_FILE.search(a.replace("\\", "/")) for a in plain):
+        # Once committed, a secret is in every copy of the repository and in its history, even after it is deleted.
+        v.add("high", "adds a file that usually holds secrets (.env, keys, credentials) to the repository", "outbound", "writes")
+    elif sub == "add" and (longs & {"--force"} or "f" in flags):
+        v.add("medium", "adds files this repository is set to ignore", "writes")
     elif sub == "rebase" and (longs & {"--exec"} or "x" in flags):
         run += _flag_values(args, ("--exec", "-x"))
         v.add("medium", "changes this repository", "writes")
@@ -2151,6 +2211,10 @@ def _code_commands(prog: str, code: str, v: Verdict, self_names: tuple[str, ...]
             before = code[max(0, m.start(3) - 3):m.start(3)]
             spelled += "f" not in before[:-1] and not re.search(r"[{$%]|\"\s*\+|\+\s*\"", m.group(3)) \
                 and not re.match(r"\s*(\+|%|\.format)", code[m.end():])
+    if prog in ("node", "deno", "bun", "tsx", "ts-node", "zx"):
+        # zx, Bun Shell and execa run a template literal as a shell command: await $`rm -rf ~`, await sh`...`
+        for m in re.finditer(r"(?:\$|\bBun\.\$|\b(?:sh|execa|execaCommand|shell|cmd|run))\s*`([^`]{1,2000})`", code):
+            found.append(re.sub(r"\$\{[^}]*\}", "x", m.group(1)))
     if prog in ("perl", "ruby", "php", "julia"):
         ticks = [next(g for g in m.groups() if g) for m in _CODE_TICKS.finditer(code)]
         found += ticks

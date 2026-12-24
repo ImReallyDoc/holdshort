@@ -28,7 +28,6 @@ import json
 import os
 import re
 import time
-import urllib.parse
 import zlib
 from collections import deque
 from pathlib import Path
@@ -36,6 +35,8 @@ from pathlib import Path
 from .risk import _words
 from .scanner import iter_text
 from ._lite import later, rx
+
+urllib_parse = later("urllib.parse")      # only a rare path needs it; loading it costs every check a few ms
 difflib = later("difflib")       # loaded on first use
 shutil = later("shutil")       # loaded on first use
 secrets = later("secrets")       # loaded on first use
@@ -182,7 +183,7 @@ def views(text: str) -> list[str]:
     out = [text]
     if "%" in text:
         try:
-            un = urllib.parse.unquote(text)
+            un = urllib_parse.unquote(text)
             if un != text:
                 out.append(un)
         except Exception:

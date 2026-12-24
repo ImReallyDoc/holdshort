@@ -64,6 +64,7 @@ dataflow = true        # hold outbound messages that contain text an agent read 
 memory_hours = 24      # how long Holdshort remembers (as hashes only) what agents have read
 new_destinations = "ask"   # first time sending to an address or domain: ask | allow
 new_packages = "ask"       # first time installing a package by name (npm install x, pip install x, npx x): ask | allow
+known_packages = "allow"    # a first install of a package millions install every week (requests, lodash): allow | ask
 unknown_programs = "owner" # strict mode: a program Holdshort has no rule for is held the first time it runs, then
                            # remembered; so is each new version of a script or project step an agent runs.
                            # "owner": you switch it with `holdshort strict on|off`. "ask" | "allow" force it
@@ -213,7 +214,7 @@ class Policy:
         "taint_minutes": 10, "dataflow": True, "memory_hours": 24, "new_destinations": "ask",
         "trusted_destinations": [], "untrusted": [], "trusted_sources": [], "scope": "device", "breaker": 5,
         "agent_tools": True, "snapshots": True, "previews": True, "app_prompts": "auto",
-        "habits": True, "autopilot": "owner", "new_packages": "ask", "unknown_programs": "owner"})
+        "habits": True, "autopilot": "owner", "new_packages": "ask", "known_packages": "allow", "unknown_programs": "owner"})
     anchor: dict = field(default_factory=lambda: {"watch": True, "rewrap": False})
     anchor_forced: set = field(default_factory=set)
     budgets: list[dict] = field(default_factory=list)
@@ -263,8 +264,8 @@ class Policy:
                     self.guard[k] = [str(x).lower().lstrip("@") for x in v]
                 elif k == "scope" and v not in ("device", "app"):
                     raise PolicyError(f'{source}: [guard] scope must be "device" or "app"')
-                elif k == "new_destinations" and v not in ("ask", "allow"):
-                    raise PolicyError(f'{source}: [guard] new_destinations must be "ask" or "allow"')
+                elif k in ("new_destinations", "new_packages", "known_packages") and v not in ("ask", "allow"):
+                    raise PolicyError(f'{source}: [guard] {k} must be "ask" or "allow"')
                 elif k == "app_prompts" and v not in ("auto", "app", "holdshort"):
                     raise PolicyError(f'{source}: [guard] app_prompts must be "auto", "app" or "holdshort"')
                 elif k == "autopilot" and v not in (True, False, "owner"):
@@ -322,6 +323,8 @@ class Policy:
             for k in ("dataflow", "agent_tools", "snapshots", "previews"):
                 g[k] = bool(g[k]) or bool(mg[k])
             g["new_destinations"] = "ask" if "ask" in (g["new_destinations"], mg["new_destinations"]) else g["new_destinations"]
+            for k in ("new_packages", "known_packages"):           # asking about packages is a floor too
+                g[k] = "ask" if "ask" in (g[k], mg[k]) else g[k]
             g["habits"] = bool(g["habits"]) and bool(mg["habits"])          # an organization can switch both of these off
             if mg["autopilot"] is False:
                 g["autopilot"] = False
@@ -438,7 +441,19 @@ class Policy:
         return Decision(self.tool_action(risk), risk, why)
 
 
+_DEFAULT_PARSED: str | None = None     # the built-in policy as JSON, so most checks never load the TOML parser
+
+
 def _toml(text: str, source: str) -> dict:
+    global _DEFAULT_PARSED
+    if text is DEFAULT_POLICY or text == DEFAULT_POLICY:
+        if _DEFAULT_PARSED is None:
+            cached = Path(__file__).with_name("_default_policy.json")
+            try:
+                _DEFAULT_PARSED = cached.read_text(encoding="utf-8")
+            except OSError:
+                _DEFAULT_PARSED = json.dumps(tomllib.loads(DEFAULT_POLICY))
+        return json.loads(_DEFAULT_PARSED)          # a fresh copy each time: callers may change what they get
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:

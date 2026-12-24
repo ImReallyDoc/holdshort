@@ -28,6 +28,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import popular
 from . import guard as G
 from .notify import Notifier
 from .policy import Policy
@@ -380,6 +381,16 @@ class Proxy:
         if outbound and new and g.get("new_destinations", "ask") == "ask":
             reasons.append("first time sending to " + ", ".join(sorted(x.removeprefix("domain:") for x in new)[:3]))
         fresh = {p for p in info.get("packages") or [] if not self.store.known_destination(p)}
+        # A first install of a package millions install every week (requests, lodash) is routine, unless the policy says
+        # to ask about every package. One made to look like such a package is the opposite: a question, saying why.
+        lookalikes = {p: popular.lookalike(p) for p in fresh}
+        for p, real in lookalikes.items():
+            if real:
+                reasons.append(f"'{p.split(':', 2)[-1]}' looks like a misspelling of the well-known package '{real}' (a common "
+                               "trick: a look-alike package runs its own code when installed)")
+        if g.get("known_packages", "allow") == "allow":
+            fresh = {p for p in fresh if not popular.is_popular(p)}
+        fresh = {p for p in fresh if not lookalikes.get(p)}
         if fresh and g.get("new_packages", "ask") == "ask":
             repos = sorted(p.split(":", 2)[-1] for p in fresh if p.startswith("pkg:git:"))
             images = sorted(p.split(":", 2)[-1] for p in fresh if p.startswith("pkg:docker:"))

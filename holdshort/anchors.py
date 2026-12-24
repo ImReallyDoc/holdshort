@@ -58,7 +58,7 @@ def unhooked() -> list[tuple[str, str]]:
 # ---- integrity of Holdshort itself ------------------------------------------------
 def package_files() -> list[Path]:
     root = Path(__file__).parent
-    return sorted(p for p in root.rglob("*") if p.is_file() and p.suffix in (".py", ".html")
+    return sorted(p for p in root.rglob("*") if p.is_file() and p.suffix in (".py", ".html", ".json")
                   and "__pycache__" not in p.parts and p.name != "_manifest.json")
 
 
