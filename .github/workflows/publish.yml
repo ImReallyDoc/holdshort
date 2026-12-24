@@ -89,7 +89,8 @@ jobs:
           set -eu
           python -m venv /tmp/try
           /tmp/try/bin/pip install wheels/*.whl
-          /tmp/try/bin/python -c "from holdshort.fastpath import client_path; assert client_path(), 'no holdshort-hook in the wheel'"
+          # from /tmp with -P: inside the checkout, Python would import the source folder instead of the installed wheel
+          (cd /tmp && /tmp/try/bin/python -P -c "from holdshort.fastpath import client_path as c; assert c(), 'no holdshort-hook in the wheel'; print(c())")
           cd /tmp && /tmp/try/bin/holdshort prove
           cd "$GITHUB_WORKSPACE" && mv holdshort holdshort.src
           /tmp/try/bin/python tests/fast_diff.py --installed
