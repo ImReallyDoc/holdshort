@@ -520,7 +520,7 @@ def test_a_folder_named_holdshort_in_the_project_is_not_run_instead(env, tmp_pat
     path.parent.mkdir()
     H.install("claude-code", path)
     command = json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert f'"{sys.executable}" -P -m holdshort hook claude-code' == command
+    assert command.endswith(f'"{sys.executable}" -P -m holdshort hook claude-code')    # holdshort-hook may go in front
     payload = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "rm -rf ~"}})
     root = str(Path(__file__).resolve().parent.parent)
     run = subprocess.run([sys.executable, "-P", "-m", "holdshort", "hook", "claude-code"], input=payload, text=True,
