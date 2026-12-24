@@ -674,3 +674,16 @@ def test_a_project_in_a_temporary_folder_reached_through_a_link_is_still_the_pro
         pytest.skip("no symlinks here")
     assert hooks._in_project(str(real / "p" / "hello"), str(link / "p"))
     assert not hooks._in_project(str(tmp_path / "elsewhere" / "x"), str(link / "p"))
+
+
+@pytest.mark.skipif(not hasattr(__import__("signal"), "SIGVTALRM"), reason="no such timer on this system")
+def test_a_late_tick_of_the_check_timer_does_nothing_once_the_check_is_over():
+    """Seen on a slow macOS test machine: a tick sent just before the timer was stopped arrived after the check had
+    ended, and stopped unrelated code with "took too long"."""
+    import os
+    import signal
+    hooks._arm(5)
+    hooks._disarm()
+    os.kill(os.getpid(), signal.SIGVTALRM)            # the late tick
+    total = sum(range(100_000))                        # ordinary work afterwards carries on
+    assert total == 4999950000

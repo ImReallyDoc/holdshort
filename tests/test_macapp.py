@@ -191,3 +191,45 @@ def test_opening_it_twice_at_once_does_not_end_in_an_error_window(app, tmp_path)
         assert not (tmp_path / ".holdshort/app.lock").exists()            # and the lock is not left behind
     finally:
         stop(tmp_path)
+
+
+def _set_up_once(app, home, port):
+    assert launch(app, home, "yes", port).returncode == 0
+    stop(home)
+    return home / ".holdshort"
+
+
+def test_a_lock_held_by_a_running_copy_is_left_alone(app, tmp_path):
+    port = free_port()
+    try:
+        data = _set_up_once(app, tmp_path, port)
+        (data / "app.lock").mkdir()
+        (data / "app.lock/pid").write_text(str(os.getpid()))               # this test is alive, so the lock is in use
+        old = time.time() - 3600
+        os.utime(data / "app.lock", (old, old))                            # however old the folder looks
+        assert launch(app, tmp_path, "no", port).returncode == 0
+        assert (data / "app.log").read_text().rstrip().endswith("already running: left to the other one")
+        assert (data / "app.lock/pid").read_text() == str(os.getpid())    # and it was not taken from its holder
+    finally:
+        stop(tmp_path)
+
+
+@pytest.mark.parametrize("left", ["a run that died", "a version before the pid was kept"])
+def test_a_lock_nobody_holds_any_more_is_taken_over(app, tmp_path, left):
+    port = free_port()
+    try:
+        data = _set_up_once(app, tmp_path, port)
+        (data / "app.lock").mkdir()
+        if left == "a run that died":
+            dead = subprocess.Popen([sys.executable, "-c", "pass"])
+            dead.wait()
+            (data / "app.lock/pid").write_text(str(dead.pid))
+        else:
+            old = time.time() - 3600
+            os.utime(data / "app.lock", (old, old))
+        assert launch(app, tmp_path, "no", port).returncode == 0
+        log = (data / "app.log").read_text()
+        assert log.rstrip().splitlines()[-1].endswith(": done") and "has the lock" in log.split("----")[-1], log
+        assert not (data / "app.lock").exists()
+    finally:
+        stop(tmp_path)
