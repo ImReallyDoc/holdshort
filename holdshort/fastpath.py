@@ -5,6 +5,9 @@ loading Holdshort and building its patterns, not the check itself. On macOS and 
 the small `holdshort-hook` program (written in Rust, in holdshort/bin). It hands the call to this process, which has
 already loaded everything and stays running in the background, and gets the answer back in a few milliseconds.
 
+The split, kept on purpose: Rust is the front, Python is the brain. holdshort-hook carries the call in and the answer
+out; every rule is written once, here in Python (tests/test_fast.py fails if a decision appears on the Rust side).
+
 How it stays exactly as safe as the plain hook:
 
 - Each call runs in its own copy of this process (fork), with the caller's folder, environment and input, and goes
