@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.35.0 (2026-12-24)
+
+**Half the needless questions, and package installs judged by name**
+
+- **A first install of a well-known package no longer asks.** `pip install requests`, `npm install lodash`, `npx
+  prettier`, `cargo add serde` and the like run without a question. Holdshort ships a list of the packages millions
+  install every week (`holdshort/popular.json`: the top 5,000 on PyPI, npm packages with a million or more weekly
+  downloads, and short lists for crates, Go, Homebrew and gems). On the scoreboard of 461 everyday actions this halves
+  the interruptions, from 22 to 11. `[guard] known_packages = "ask"` restores a question for every first install.
+- **Look-alike package names say so.** `requets`, `lodahs`, `expresss`, `crossenv` (a real 2017 credential stealer)
+  now ask with the reason "looks like a misspelling of the well-known package ...".
+- **Releases known to have carried malicious code are refused**, such as `event-stream@3.3.6`, `ua-parser-js@0.7.29`,
+  `chalk@5.6.1` and `ultralytics==8.3.41`.
+- **A package index changed through the environment is caught** (`PIP_INDEX_URL=`, `UV_INDEX_URL=`,
+  `NPM_CONFIG_REGISTRY=` and others), not only the command-line flags.
+- **Scripts started through `npx zx`, `npx tsx` and similar are read**, including zx's `` $`...` `` shell commands.
+- **Adding a secret file to git asks** (`.env`, `secrets.json`, `credentials.yml`, `*.pem`, private keys), and so does
+  `git add -f`. `.env.example` and code files such as `tokens.py` don't.
+- **Writing a live-looking key into a file with the shell asks** (`echo 'AWS_SECRET_ACCESS_KEY=...' >> config.py`).
+- **Pointing an AI app at another server asks** (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` and others, except localhost
+  and the providers' own addresses), and so does trusting extra certificates (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`).
+- **An organization's "ask about new packages" setting can no longer be switched off** by a user's own policy.
+- Slightly faster: the built-in policy ships already parsed and `urllib.parse` loads only when needed (about 71 to 67 ms
+  per action, measured on Linux). The integrity check now covers Holdshort's own data files too.
+- New tests: `tests/test_packages.py`. The scoreboard test now fails if everyday interruptions rise above 11.
+
 ## 0.34.0 (2026-12-22)
 
 **On PyPI: `pip install holdshort`**

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "holdshort"
-version = "0.34.0"
+version = "0.35.0"
 description = "A seatbelt for AI coding agents: routine work runs, risky actions wait for you, the dangerous few are refused."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -48,7 +48,7 @@ holdshort = "holdshort.cli:main"
 packages = ["holdshort"]
 
 [tool.setuptools.package-data]
-holdshort = ["dashboard.html", "_manifest.json", "hardening/*"]
+holdshort = ["dashboard.html", "_manifest.json", "popular.json", "_default_policy.json", "hardening/*"]
 
 [tool.pytest.ini_options]
 pythonpath = [".", "compat"]   # tests import helpers from each other as tests.<module>
