@@ -2201,6 +2201,9 @@ def _disarm() -> None:
     try:
         import signal
         signal.setitimer(signal.ITIMER_VIRTUAL, 0)
+        # A tick the timer sent just before it was stopped can still be on its way. Once the check is over it must do
+        # nothing: in a long-lived process (tests, the proxy) it would otherwise stop whatever code happens to run next.
+        signal.signal(signal.SIGVTALRM, signal.SIG_IGN)
     except (ImportError, AttributeError, ValueError, OSError):
         pass
 
