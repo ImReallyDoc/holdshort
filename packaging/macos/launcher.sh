@@ -47,15 +47,32 @@ echo "---- $(date '+%Y-%m-%d %H:%M:%S %z') Holdshort.app $WANT" >> "$LOG"
 
 # One of these at a time. Opened twice in a row, the second would try to update while the first was halfway, fail, and
 # say so in a window. A lock older than ten minutes is from a run that never finished, and is ignored.
+# The lock is a folder holding the number of the run that has it, so it is in use exactly while that run is alive. (It
+# used to go by age alone, and on a busy machine two runs once both took it.)
 LOCK="$DATA/app.lock"
+holder_gone() {
+  local who
+  who="$(cat "$LOCK/pid" 2>/dev/null)"
+  if [ -z "$who" ]; then                   # just made, number not written yet: give it a moment before judging
+    sleep 1
+    who="$(cat "$LOCK/pid" 2>/dev/null)"
+  fi
+  if [ -n "$who" ]; then
+    ! kill -0 "$who" 2>/dev/null           # that run has ended without tidying up
+  else
+    [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]     # no number at all, and old: from a version before this one
+  fi
+}
 if ! mkdir "$LOCK" 2>/dev/null; then
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
-    rmdir "$LOCK" 2>/dev/null; mkdir "$LOCK" 2>/dev/null
+  if holder_gone; then
+    rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null
+    mkdir "$LOCK" 2>/dev/null || { echo "already running: left to the other one" >> "$LOG"; exit 0; }
   else
     echo "already running: left to the other one" >> "$LOG"; exit 0
   fi
 fi
-trap 'rmdir "$LOCK" 2>/dev/null; echo "pid $$: done" >> "$LOG"' EXIT
+echo "$$" > "$LOCK/pid"
+trap 'rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; echo "pid $$: done" >> "$LOG"' EXIT
 echo "pid $$: has the lock" >> "$LOG"
 
 HAVE="$(installed)"
