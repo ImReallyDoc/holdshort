@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.36.0 (2026-12-24)
+
+**Checks in about 10 ms instead of 65, on macOS and Linux**
+
+- **The hook now starts with `holdshort-hook`, a small program written in Rust** (standard library only, about 380 KB,
+  shipped in the macOS and Linux wheels). It hands each action to a Holdshort that is already loaded and waiting in the
+  background, and prints its answer. Measured per action on Linux: 65 ms before, 10 ms now. The rules are still written
+  once, in Python: the background checker runs the same code as the plain hook, in a fresh copy for every action.
+- **It never decides anything itself.** No checker yet, an incomplete answer, an update since the checker started,
+  `HOLDSHORT_*` settings in the environment, or a checker folder others can open: it runs the plain hook instead.
+  CI sends all 1,606 attack and everyday cases through both paths and requires identical answers.
+- **Stopping the background checker counts as switching Holdshort off** (`pkill -f hook-server`), like stopping its
+  other parts. Standing in for it is already refused: its socket is in Holdshort's protected data folder.
+- **The plain check got faster too**: one database connection per check instead of twelve, and the tables are only
+  set up when they change. A check itself takes about 2 ms; most of the remaining time on Windows is Python starting.
+- `holdshort doctor` says whether fast checks are on. `holdshort wrap --plain-hook` turns them off. Windows and
+  installs from source run the plain check as before.
+- New: `fast/` (the Rust source), `holdshort/fastpath.py`, `packaging/fast_wheel.py`, `tests/test_fast.py`,
+  `tests/fast_diff.py`. Publishing builds one wheel per system (Linux x86_64 and arm64, fully static; macOS for both
+  Apple chips and Intel) plus the plain wheel.
+
 ## 0.35.0 (2026-12-24)
 
 **Half the needless questions, and package installs judged by name**
