@@ -215,7 +215,10 @@ def serve() -> int:
     gc.collect()
     gc.freeze()             # copies share what is loaded; a collection in a copy would touch, and so copy, all of it
     path = socket_path()
-    tmp = f"{path}.{os.getpid()}"
+    # Bound by its name inside the folder: macOS allows socket paths of only 104 characters, and a long home folder
+    # can pass that. holdshort-hook connects the same way when the full path is long.
+    os.chdir(d)
+    tmp = f"hook.sock.{os.getpid()}"
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         try:
@@ -228,12 +231,11 @@ def serve() -> int:
         finally:
             os.umask(old)
         srv.listen(64)
-        os.replace(tmp, path)                        # callers only see the socket once it is ready to answer
+        os.replace(tmp, "hook.sock")                 # callers only see the socket once it is ready to answer
         ino = os.stat(path).st_ino
     except OSError:
         srv.close()
         return 0
-    os.chdir(d)
 
     def leave(*_):
         raise _Leave()
@@ -295,6 +297,22 @@ def _still_ours(path: str, ino: int) -> bool:
         return False
 
 
+def connects(path: str) -> bool:
+    """Does something answer on this socket? (Connects from inside its folder, for the same reason serve() binds there.)"""
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(1)
+    here = os.getcwd()
+    try:
+        os.chdir(os.path.dirname(path))
+        s.connect(os.path.basename(path))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+        os.chdir(here)
+
+
 def client_path() -> str | None:
     """The Rust program shipped in this package, if this install has one that runs here."""
     if os.name != "posix":
@@ -308,13 +326,5 @@ def status() -> dict:
     path = socket_path()
     running = False
     if os.name == "posix" and os.path.exists(path):
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(1)
-        try:
-            s.connect(path)
-            running = True
-        except OSError:
-            pass
-        finally:
-            s.close()
+        running = connects(path)
     return {"client": client_path(), "running": running, "socket": path}
