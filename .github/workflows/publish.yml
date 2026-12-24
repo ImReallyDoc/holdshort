@@ -42,7 +42,7 @@ jobs:
   # program for both Apple chips and Intel.
   program:
     strategy:
-      fail-fast: true
+      fail-fast: false         # one system's build waiting or failing doesn't hold back the others
       matrix:
         include:
           - {os: ubuntu-latest, name: linux-x86_64, target: x86_64-unknown-linux-musl,
@@ -100,8 +100,12 @@ jobs:
           name: wheel-${{ matrix.name }}
           path: wheels/
 
+  # Uploads what passed: the plain wheel always, and each system's wheel that passed its checks. A system whose build
+  # didn't run (GitHub sometimes has no macOS machine free) uses the plain wheel until this is run again, which then
+  # adds only the missing wheel to the same release.
   publish:
     needs: [plain, program]
+    if: ${{ !cancelled() && needs.plain.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -115,3 +119,5 @@ jobs:
           merge-multiple: true
       - run: ls -l dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
