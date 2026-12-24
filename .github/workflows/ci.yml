@@ -23,7 +23,7 @@ jobs:
           - {os: macos-latest, python: "3.14"}
           - {os: windows-latest, python: "3.13"}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       HOLDSHORT_TEST_INSTALLERS: "1"
     steps:
@@ -38,6 +38,15 @@ jobs:
       # The hook command that `holdshort wrap` writes, run through this system's shell from inside a project folder.
       - name: Hook, run the way a coding agent runs it
         run: python tests/hook_smoke.py
+      # holdshort-hook (Rust) in front of the background checker: every attack and everyday case must get exactly the
+      # answer the plain hook gives, and the hook command that wrap writes must still work through the system's shell.
+      - name: Fast path, checked case by case against the plain hook
+        if: runner.os != 'Windows'
+        run: |
+          cargo build --release --manifest-path fast/Cargo.toml
+          mkdir -p holdshort/bin && cp fast/target/release/holdshort-hook holdshort/bin/
+          python tests/hook_smoke.py
+          python tests/fast_diff.py
 
   # `holdshort harden` run for real, with admin rights, then checked as an ordinary user.
   lockdown:

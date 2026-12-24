@@ -1,6 +1,10 @@
 # Publishes Holdshort to PyPI. No password or token is stored anywhere: PyPI trusts this workflow ("trusted
 # publishing"), set up once on PyPI for the project holdshort, owner ImReallyDoc, repository holdshort, workflow
 # publish.yml, environment pypi. Run it from the Actions tab ("Run workflow") or by publishing a GitHub release.
+#
+# What goes up: the source, the plain wheel (Windows and anything else: works as before), and one wheel per system
+# that also carries holdshort-hook, the small Rust program that makes each check take a few ms instead of ~65 ms.
+# pip picks the wheel that matches the computer.
 name: publish to PyPI
 
 on:
@@ -12,7 +16,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  plain:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,11 +35,72 @@ jobs:
           cd /tmp && /tmp/try/bin/holdshort --version && /tmp/try/bin/holdshort prove
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
+          name: plain
           path: dist/
 
+  # The Rust program for each system. Linux: fully static (musl), so one build runs on every Linux. macOS: one
+  # program for both Apple chips and Intel.
+  program:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - {os: ubuntu-latest, name: linux-x86_64, target: x86_64-unknown-linux-musl,
+             tags: manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64}
+          - {os: ubuntu-24.04-arm, name: linux-aarch64, target: aarch64-unknown-linux-musl,
+             tags: manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64}
+          - {os: macos-latest, name: macos, target: universal,
+             tags: macosx_10_12_x86_64.macosx_11_0_arm64.macosx_10_12_universal2}
+    runs-on: ${{ matrix.os }}
+    needs: plain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v4
+        with:
+          name: plain
+          path: dist/
+      - name: Build holdshort-hook
+        shell: bash
+        run: |
+          set -eu
+          if [ "${{ matrix.target }}" = universal ]; then
+            rustup target add aarch64-apple-darwin x86_64-apple-darwin
+            cargo build --release --manifest-path fast/Cargo.toml --target aarch64-apple-darwin
+            cargo build --release --manifest-path fast/Cargo.toml --target x86_64-apple-darwin
+            mkdir -p out
+            lipo -create -output out/holdshort-hook \
+              fast/target/aarch64-apple-darwin/release/holdshort-hook fast/target/x86_64-apple-darwin/release/holdshort-hook
+          else
+            rustup target add ${{ matrix.target }}
+            cargo build --release --manifest-path fast/Cargo.toml --target ${{ matrix.target }}
+            mkdir -p out && cp fast/target/${{ matrix.target }}/release/holdshort-hook out/
+          fi
+          file out/holdshort-hook
+      - name: Wheel for this system
+        run: |
+          python packaging/fast_wheel.py dist/holdshort-*-py3-none-any.whl out/holdshort-hook ${{ matrix.tags }} wheels
+          python -m pip install twine && python -m twine check wheels/*
+      - name: Check it works from that wheel, against the plain hook, case by case
+        shell: bash
+        run: |
+          set -eu
+          python -m venv /tmp/try
+          /tmp/try/bin/pip install wheels/*.whl
+          /tmp/try/bin/python -c "from holdshort.fastpath import client_path; assert client_path(), 'no holdshort-hook in the wheel'"
+          cd /tmp && /tmp/try/bin/holdshort prove
+          cd "$GITHUB_WORKSPACE" && mv holdshort holdshort.src
+          /tmp/try/bin/python tests/fast_diff.py --installed
+          mv holdshort.src holdshort
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.name }}
+          path: wheels/
+
   publish:
-    needs: build
+    needs: [plain, program]
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -45,6 +110,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
           path: dist/
+          merge-multiple: true
+      - run: ls -l dist/
       - uses: pypa/gh-action-pypi-publish@release/v1
