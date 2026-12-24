@@ -168,4 +168,27 @@ Otherwise it stays silent and the app asks as usual. Turning it on needs a perso
 - **Undo covers files.** Edits, overwrites and single-file deletes are kept. A deleted folder is not.
 - **A project you trust in the app can change the app.** Claude Code and Cursor read settings from the project folder once you trust it, and those can switch hooks off. Holdshort cannot overrule the app. Organization-managed settings can.
 - **Cursor's hook does not reliably enforce "ask"**, which is why Holdshort holds those actions itself.
-- **About 55 to 60 ms per action** on a small two-core test machine: roughly 10 ms for Python to start, 20 ms to load Holdshort, and 20 ms for the check and its log entry. Each action starts a new process, so this is paid every time.
+- **About 10 ms per action on macOS and Linux, about 60 ms on Windows** (a small two-core test machine). On macOS and Linux the hook command starts with `holdshort-hook`, a small program written in Rust that hands the action to a Holdshort that is already loaded and waiting in the background, and prints its answer. Python starting and loading Holdshort, about 60 ms, is then paid once instead of on every action. See "The fast path" below. Windows, and installs made from source, run the plain Python check each time.
+
+### The fast path
+
+`holdshort wrap` on macOS and Linux writes a hook command like this:
+
+```
+"/…/site-packages/holdshort/bin/holdshort-hook" "/…/bin/python3" -P -m holdshort hook claude-code
+```
+
+Everything after `holdshort-hook` is the plain hook command. `holdshort-hook` sends the action to the background
+checker (`holdshort hook-server`, started by the first action and gone after 30 minutes with none), which runs the same
+check in a fresh copy of itself for each action, with the action's own folder and environment, and sends back exactly
+what the plain hook would have printed. Before each release, CI sends every attack and everyday case we have (1,606)
+through both and requires identical answers.
+
+`holdshort-hook` decides nothing itself. It runs the plain hook command instead, with the same input, whenever:
+there is no background checker yet (the first action after a restart), the checker doesn't answer in full, Holdshort
+was updated since the checker started, a `HOLDSHORT_*` setting is in the environment, or the checker's folder
+(`~/.holdshort/run`) or socket isn't private to you. The folder is Holdshort's own, so an agent can't stand in for the
+checker without touching protected files, and stopping the checker counts as switching Holdshort off.
+
+`holdshort doctor` says whether fast checks are on and the checker is running. `holdshort wrap --plain-hook` turns
+them off.
