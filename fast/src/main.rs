@@ -33,6 +33,7 @@ extern "C" {
 
 fn main() {
     let args: Vec<OsString> = env::args_os().skip(1).collect();
+    let start = env::current_dir().ok();
     if args.is_empty() {
         eprintln!("holdshort-hook: expected the plain hook command after it, e.g. holdshort-hook python3 -P -m holdshort hook claude-code");
         exit(2);
@@ -51,7 +52,7 @@ fn main() {
             exit(if wrote { code } else { 1 });
         }
     }
-    exit(run_plain(&args, &input));
+    exit(run_plain(&args, &input, start.as_deref()));
 }
 
 /// The app name, if the arguments are the usual plain hook command and nothing asks for the full start-up.
@@ -117,7 +118,18 @@ fn ask_checker(agent: &str, input: &[u8], python: &OsStr) -> Option<(i32, Vec<u8
             return None;
         }
     }
-    let mut conn = match UnixStream::connect(&sock) {
+    let folder = env::current_dir().ok()?;
+    // macOS allows socket paths of only 104 characters: past that, connect by name from inside the folder (the
+    // checker binds it the same way), then come straight back.
+    let connected = if sock.as_os_str().len() > 100 {
+        env::set_current_dir(&run).ok()?;
+        let c = UnixStream::connect("hook.sock");
+        env::set_current_dir(&folder).ok()?;
+        c
+    } else {
+        UnixStream::connect(&sock)
+    };
+    let mut conn = match connected {
         Ok(c) => c,
         Err(_) => {
             start_checker(python, &home); // a checker that left without tidying up
@@ -127,7 +139,6 @@ fn ask_checker(agent: &str, input: &[u8], python: &OsStr) -> Option<(i32, Vec<u8
     conn.set_write_timeout(Some(Duration::from_secs(10))).ok()?;
     conn.set_read_timeout(Some(ANSWER_WAIT)).ok()?;
 
-    let folder = env::current_dir().ok()?;
     let mut environment = Vec::new();
     for (k, v) in env::vars_os() {
         if !environment.is_empty() {
@@ -191,8 +202,13 @@ fn start_checker(python: &OsStr, home: &Path) {
 }
 
 /// Run the plain hook command with the same input, and pass on its exit code.
-fn run_plain(args: &[OsString], input: &[u8]) -> i32 {
-    let mut child = match Command::new(&args[0]).args(&args[1..]).stdin(Stdio::piped()).spawn() {
+fn run_plain(args: &[OsString], input: &[u8], folder: Option<&Path>) -> i32 {
+    let mut cmd = Command::new(&args[0]);
+    cmd.args(&args[1..]).stdin(Stdio::piped());
+    if let Some(f) = folder {
+        cmd.current_dir(f); // the folder the app started us in, whatever happened above
+    }
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             eprintln!("holdshort-hook: could not run {}: {e}", args[0].to_string_lossy());
