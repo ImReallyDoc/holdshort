@@ -17,6 +17,10 @@
   set up when they change. A check itself takes about 2 ms; most of the remaining time on Windows is Python starting.
 - `holdshort doctor` says whether fast checks are on. `holdshort wrap --plain-hook` turns them off. Windows and
   installs from source run the plain check as before.
+- **Mac app: the lock against opening it twice is now taken in one step.** Two copies that both found a lock left by a
+  run that had died could each remove it and make their own, and then update over each other. The lock is now a
+  symbolic link holding the run's number, made atomically, and a dead run's lock is claimed by moving it aside, which
+  only one copy can do. Locks left by 0.35 are still read.
 - New: `fast/` (the Rust source), `holdshort/fastpath.py`, `packaging/fast_wheel.py`, `tests/test_fast.py`,
   `tests/fast_diff.py`. Publishing builds one wheel per system (Linux x86_64 and arm64, fully static; macOS for both
   Apple chips and Intel) plus the plain wheel.
