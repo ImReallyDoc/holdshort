@@ -121,6 +121,23 @@ A rule like the one above matches text, so it also matches `git push origin main
 
 `holdshort learn` proposes pairs from your Claude Code history: run three or more times, asked about every time, never stopped by you. Deleting, sending data out by hand, administrator commands, shells and interpreters are never proposed and can't be added. Adding one needs a person at a keyboard, and each one is written to the audit log. `[guard] habits = false` switches the feature off, an organization's policy can do the same for everyone, and routine commands have no effect under a policy where high-risk actions are refused.
 
+### Installing packages
+
+Installing a package runs code its authors wrote, so Holdshort looks at the name:
+
+| Install | What happens |
+|---|---|
+| `pip install requests`, `npm install lodash`, `cargo add serde` | runs: one of the packages millions install every week |
+| `pip install requets`, `npm install lodahs`, `npm install crossenv` | asks, and says which well-known package the name imitates |
+| `pip install some-obscure-thing` | asks the first time; after your yes it is remembered |
+| `npm install event-stream@3.3.6` | refused: a release known to have had malicious code published in it |
+| `PIP_INDEX_URL=https://other.example/simple pip install requests` | asks: the package comes from somewhere other than the official registry |
+
+The list of well-known packages ships with Holdshort (`holdshort/popular.json`): the 5,000 most-downloaded PyPI
+packages, npm packages with at least a million downloads a week, and short lists for Rust crates, Go modules, Homebrew
+and Ruby gems. To ask about every first install anyway, set `[guard] known_packages = "ask"`; an organization policy
+that sets it can't be loosened by a user's own policy.
+
 ### Autopilot (Claude Code only, off by default)
 
 Normally Holdshort answers Claude Code only when it wants to hold or refuse something; otherwise it says nothing and Claude Code asks you what it would have asked anyway. With `holdshort autopilot on`, Holdshort answers "allow" when all of these are true:
