@@ -190,5 +190,10 @@ was updated since the checker started, a `HOLDSHORT_*` setting is in the environ
 (`~/.holdshort/run`) or socket isn't private to you. The folder is Holdshort's own, so an agent can't stand in for the
 checker without touching protected files, and stopping the checker counts as switching Holdshort off.
 
+**The rule this design keeps: Rust is the front, Python is the brain.** `holdshort-hook` carries the action in and
+the answer out, and never decides anything. Every rule is written once, in Python, and the plain hook and the
+background checker run that same code. `tests/test_fast.py` fails if decision logic, rule data or extra crates
+appear in the Rust program.
+
 `holdshort doctor` says whether fast checks are on and the checker is running. `holdshort wrap --plain-hook` turns
 them off.
