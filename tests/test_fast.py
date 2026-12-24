@@ -173,14 +173,8 @@ def test_an_update_since_the_checker_started_sends_the_call_to_the_plain_hook(cl
 
 
 def _answers(sock: Path) -> bool:
-    s = socket.socket(socket.AF_UNIX)
-    try:
-        s.connect(str(sock))
-        return True
-    except OSError:
-        return False
-    finally:
-        s.close()
+    from holdshort.fastpath import connects
+    return connects(str(sock))
 
 
 def _fake_checker(sock: Path, reply: bytes, close_early=False):
@@ -188,7 +182,12 @@ def _fake_checker(sock: Path, reply: bytes, close_early=False):
     sock.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.chmod(sock.parent, 0o700)
     srv = socket.socket(socket.AF_UNIX)
-    srv.bind(str(sock))
+    here = os.getcwd()
+    os.chdir(sock.parent)                   # by name: test folders on macOS are longer than a socket path may be
+    try:
+        srv.bind(sock.name)
+    finally:
+        os.chdir(here)
     srv.listen(8)
 
     def serve():
@@ -270,6 +269,29 @@ def test_a_large_request_comes_through(client, home):
     start_checker(h, env, servers)
     data = payload({"file_path": str(h / "proj" / "big.txt"), "content": "x" * 3_000_000}, h, tool="Write")
     assert run([client] + PLAIN + ["claude-code"], data, h, env)[:2] == run(PLAIN + ["claude-code"], data, h, env)[:2]
+
+
+def test_a_home_folder_with_a_long_path_still_gets_fast_checks(client, tmp_path):
+    h = tmp_path / ("a-rather-long-folder-name-" * 5) / "home"           # past the 104 characters macOS allows a socket path
+    (h / "proj").mkdir(parents=True)
+    assert len(str(h / ".holdshort" / "run" / "hook.sock")) > 110
+    env = {k: v for k, v in os.environ.items() if not k.startswith("HOLDSHORT_") and k != "BELAY_HOME"}
+    env.update(HOME=str(h), PYTHONPATH=str(ROOT))
+    p = subprocess.Popen([sys.executable, "-P", "-m", "holdshort", "hook-server"], env=env, cwd=str(h),
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        sock = h / ".holdshort" / "run" / "hook.sock"
+        assert wait_for(sock), "the checker did not start with a long path"
+        data = payload("rm -rf ~", h)
+        plain = run(PLAIN + ["claude-code"], data, h, env)
+        t = time.perf_counter()
+        fast = run([client] + PLAIN + ["claude-code"], data, h, env)
+        took = time.perf_counter() - t
+        assert fast == plain and b'"deny"' in fast[1]
+        assert took < 0.05 or _answers(sock), "it was not answered by the checker"
+    finally:
+        p.terminate()
+        p.wait(10)
 
 
 def test_without_arguments_it_says_how_to_use_it(client):

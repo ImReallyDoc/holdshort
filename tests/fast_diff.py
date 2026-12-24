@@ -77,14 +77,18 @@ def compare(limit=None, python=sys.executable, client=None, installed=False):
         # start the checker first, so every case below goes through it rather than the fallback
         server = subprocess.Popen([python, "-P", "-m", "holdshort", "hook-server"], env=env, cwd=home,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        for _ in range(200):
+        for _ in range(300):
             if Path(home, ".holdshort", "run", "hook.sock").exists():
                 break
             time.sleep(0.05)
+        else:
+            raise SystemExit("the background checker did not start, so this would only test the fallback")
         t = time.perf_counter()
         b = run_all([client] + plain, items, home, env)
         tb = time.perf_counter() - t
         bad = [(items[i], a[i], b[i]) for i in range(len(items)) if a[i] != b[i]]
+        if len(items) >= 50 and tb > ta * 0.6:
+            raise SystemExit(f"the fast path took {tb:.0f} s against {ta:.0f} s for the plain hook: it was not used")
         return len(items), bad, ta, tb
     finally:
         if server is not None:
