@@ -25,6 +25,11 @@
 - Slightly faster: the built-in policy ships already parsed and `urllib.parse` loads only when needed (about 71 to 67 ms
   per action, measured on Linux). The integrity check now covers Holdshort's own data files too.
 - New tests: `tests/test_packages.py`. The scoreboard test now fails if everyday interruptions rise above 11.
+- **Mac app: two copies opened at once could both update** and leave a damaged install. The lock went by age alone,
+  and on a busy test machine both copies took it. The lock now records which run holds it and is only taken over when
+  that run has ended (or, from an older version, when it is more than ten minutes old).
+- A tick of the check's time limit sent just before the limit was switched off could arrive afterwards and stop
+  unrelated code in a long-lived process. It is now ignored once the check is over.
 
 ## 0.34.0 (2026-12-22)
 
