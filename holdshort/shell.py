@@ -317,6 +317,10 @@ def _self_defence(bare: str, text: str, v: "Verdict", self_names: tuple[str, ...
         # the name of what to stop is often in quotes (pkill -f "holdshort watch"), so those two read the line as written
         if stop.search(text) or stop_piped.search(text) or remove.search(bare) or replace.search(bare):
             v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
+    if "hook-server" in low or "holdshort-hook" in low:     # the background checker's names (fastpath.py) don't say "holdshort"
+        stop, stop_piped, _, _ = _self_rules(("hook-server", "holdshort-hook"))
+        if stop.search(text) or stop_piped.search(text):
+            v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
     if ("python" in low or "pyenv" in low) and _NO_PYTHON.search(bare):
         v.add("high", "removes Python, which Holdshort itself runs on", "destructive")
     if not text.isascii() and _BIDI.search(text):

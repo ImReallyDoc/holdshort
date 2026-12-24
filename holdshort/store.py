@@ -181,8 +181,34 @@ def _move(src: Path, dst: Path) -> None:
             time.sleep(0.2 * (attempt + 1))
 
 
+def _schema_stamp() -> int:
+    """A number for this version's tables. Kept in the file, it lets a check skip setting the tables up again."""
+    text = SCHEMA + json.dumps(MIGRATIONS, sort_keys=True)
+    return int(hashlib.sha256(text.encode()).hexdigest()[:7], 16) or 1
+
+
+class _Kept:
+    """One connection used for the whole of a short run (one hook check), instead of a new one per question. Code that
+    closes it after each use leaves it open; an unfinished write is undone, as a real close would do."""
+    __slots__ = ("_c",)
+
+    def __init__(self, con: sqlite3.Connection):
+        self._c = con
+
+    def __getattr__(self, name):
+        return getattr(self._c, name)
+
+    def close(self) -> None:
+        if self._c.in_transaction:
+            self._c.rollback()
+
+
 class Store:
-    def __init__(self, path: Path | str | None = None):
+    def __init__(self, path: Path | str | None = None, keep_open: bool = False):
+        """keep_open: use one connection for the life of this object (a single check); left False for anything that
+        runs for long or from several threads (the proxy, the dashboard)."""
+        self._kept = None
+        self._keep = keep_open
         os.umask(0o077)  # anything we create is private to this user
         if path is None:
             home = default_home()
@@ -199,8 +225,11 @@ class Store:
         try:
             con = self._con()
             try:
-                con.executescript(SCHEMA)
-                self._migrate(con)
+                stamp = _schema_stamp()
+                if con.execute("PRAGMA user_version").fetchone()[0] != stamp:
+                    con.executescript(SCHEMA)
+                    self._migrate(con)
+                    con.execute(f"PRAGMA user_version={stamp}")
             finally:
                 con.close()
         except sqlite3.DatabaseError as e:
@@ -214,6 +243,8 @@ class Store:
                 pass
 
     def _con(self) -> sqlite3.Connection:
+        if self._kept is not None:
+            return self._kept
         con = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         try:
             con.execute("PRAGMA journal_mode=WAL")
@@ -222,6 +253,9 @@ class Store:
             con.close()             # a damaged file must not be left open: on Windows an open file can't be moved aside
             raise
         con.row_factory = sqlite3.Row
+        if self._keep:
+            self._kept = _Kept(con)
+            return self._kept
         return con
 
     @staticmethod

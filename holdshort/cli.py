@@ -223,6 +223,15 @@ def cmd_sync(a) -> int:
 
 
 def cmd_status(a) -> int:
+    if agents and os.name == "posix":
+        from .fastpath import status as fast_status
+        fs = fast_status()
+        if any(hook_client(p) for _, p in agents):
+            print("  ok: fast checks on (holdshort-hook); the background checker is "
+                  + ("running" if fs["running"] else "not running yet: it starts with the next action and leaves when idle"))
+        elif fs["client"]:
+            print("  note: fast checks are available but off. Turn on: holdshort wrap   (the plain hook takes ~60 ms an action)")
+
     from .cloud import Client, verified_policy_toml
     c = Client.load()
     if not c:
@@ -360,6 +369,9 @@ def cmd_wrap(a) -> int:
     from .apps import find_configs, wrap
     if getattr(a, "renamed", False):
         return _renamed()
+    if getattr(a, "plain_hook", False):
+        from . import hooks
+        hooks.USE_FAST = False
     hooked = 0
     if not a.config and not a.no_hooks:
         hooked = _add_hooks(a.strict)
@@ -955,7 +967,7 @@ def cmd_doctor(a) -> int:
                 ok = False
                 print(f"  ! {app} / {name}: NOT protected. Fix: holdshort wrap")
 
-    from .hooks import AGENTS, agents_here, hook_python, installed
+    from .hooks import AGENTS, agents_here, hook_client, hook_python, installed
     agents = agents_here()
     if agents:
         print("\nCoding agents (their built-in tools: shell commands, file edits, web fetches):")
@@ -965,9 +977,13 @@ def cmd_doctor(a) -> int:
             continue
         if installed(path):
             exe = hook_python(path)
+            client = hook_client(path)
             if exe and not Path(exe).exists():
                 ok = False
                 print(f"  ! {AGENTS[agent]}: hook points at {exe}, which no longer exists. Re-run: holdshort wrap")
+            elif client and not Path(client).exists():
+                ok = False
+                print(f"  ! {AGENTS[agent]}: hook points at {client}, which no longer exists. Re-run: holdshort wrap")
             else:
                 print(f"  ok: {AGENTS[agent]}: checked by Holdshort"
                       + ("  (in Codex, run /hooks once to approve it)" if agent == "codex" else ""))
@@ -980,6 +996,15 @@ def cmd_doctor(a) -> int:
             except (OSError, ValueError) as e:
                 fix = f"Its settings file {path} can't be read ({e}); fix or move that file, then run: holdshort wrap"
             print(f"  ! {AGENTS[agent]}: only its MCP servers are covered; shell commands and file edits are not. {fix}")
+
+    if agents and os.name == "posix":
+        from .fastpath import status as fast_status
+        fs = fast_status()
+        if any(hook_client(p) for _, p in agents):
+            print("  ok: fast checks on (holdshort-hook); the background checker is "
+                  + ("running" if fs["running"] else "not running yet: it starts with the next action and leaves when idle"))
+        elif fs["client"]:
+            print("  note: fast checks are available but off. Turn on: holdshort wrap   (the plain hook takes ~60 ms an action)")
 
     from .cloud import Client, verified_policy_toml
     c = Client.load()
@@ -1055,6 +1080,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="only wrap MCP servers; don't check coding agents' built-in tools (shell, file edits)")
     w.add_argument("--strict", action="store_true",
                    help="if Holdshort's check can't run at all, the app blocks the action instead of going ahead")
+    w.add_argument("--plain-hook", action="store_true",
+                   help="macOS/Linux: run the full Python check for every action instead of the fast background checker")
     w.add_argument("--renamed", action="store_true",
                    help="only point what was set up under the old name (Belay) at the new one; protect nothing new")
     w.set_defaults(fn=cmd_wrap)

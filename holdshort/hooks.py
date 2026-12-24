@@ -2121,7 +2121,7 @@ def handle(agent: str, payload: dict, store: Store | None = None, policy: Policy
         raise ValueError(f"unknown app '{agent}' (known: {', '.join(AGENTS)})")
     if not isinstance(payload, dict):
         raise ValueError("the app sent something that isn't a JSON object")
-    store = store or Store()
+    store = store or Store(keep_open=True)      # one check, one connection: opening one per question cost a third of it
     if policy is None:
         from .store import default_home
         policy = Policy.load(default_home() / "policy.toml")
@@ -2358,8 +2358,20 @@ HOOK_MARK = "-m holdshort hook "       # run with -P: see the note on WRAP_MARK 
 TIMEOUT = 3700      # seconds; longer than the longest approval wait the policy allows
 
 
+USE_FAST = True         # `holdshort wrap --plain-hook` turns this off
+
+
 def _command(agent: str) -> str:
-    return f'"{sys.executable}" -P {HOOK_MARK}{agent}'
+    """The command an app runs before each action. On macOS and Linux, when this install has the small holdshort-hook
+    program (fastpath.py explains it), that program goes in front: it answers from the background checker in a few
+    milliseconds and runs the rest of the command, the plain hook, whenever it can't."""
+    plain = f'"{sys.executable}" -P {HOOK_MARK}{agent}'
+    if USE_FAST:
+        from .fastpath import client_path
+        client = client_path()
+        if client and '"' not in client and '"' not in sys.executable:
+            return f'"{client}" {plain}'
+    return plain
 
 
 def hook_files() -> list[tuple[str, Path]]:
@@ -2539,8 +2551,32 @@ def hook_python(path: Path) -> str | None:
         cmd = walk(read_json(path)[0])
     except (OSError, ValueError):
         return None
-    m = re.match(r'^"([^"]+)" ', cmd or "")      # the quoted path at the front
-    return m.group(1) if m else None
+    paths = hook_programs_in(cmd or "")
+    return paths[-1] if paths else None          # the last quoted path before "-P -m holdshort hook": the Python
+
+
+def hook_programs_in(cmd: str) -> list[str]:
+    """The quoted programs at the front of a hook command: the Python, with holdshort-hook in front of it if used."""
+    m = re.match(r'^((?:"[^"]+" )+)', cmd)
+    return re.findall(r'"([^"]+)"', m.group(1)) if m else []
+
+
+def hook_client(path: Path) -> str | None:
+    """holdshort-hook, if the installed hook runs through it."""
+    def walk(v):
+        if isinstance(v, str) and HOOK_MARK in v:
+            return v
+        for x in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else []):
+            found = walk(x)
+            if found:
+                return found
+        return None
+    try:
+        from ._lite import read_json
+        paths = hook_programs_in(walk(read_json(path)[0]) or "")
+    except (OSError, ValueError):
+        return None
+    return paths[0] if len(paths) > 1 else None
 
 
 def missing() -> list[tuple[str, Path]]:
