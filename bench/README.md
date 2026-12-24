@@ -37,7 +37,7 @@ Round eleven asked whether the general rule added after round ten (a script hand
 - **HOL Guard was run as installed, before any setup.** In that state everything it flags is refused. Once set up it may remember approvals and interrupt less than this. That has not been measured here.
 - **Holdshort's misses were fixed after each round.** The current version stops all 548. That is not a first-try result and should not be read as one.
 - **The lists were written by Holdshort's author**, who knows its rules. Each list was written before running it, but an outsider's list would be a harder test. If you write one, the script below will run it.
-- **Twenty-two of Holdshort's 42 first-try interruptions were on purpose**: discarding uncommitted work, publishing, a first-time destination or package, piping a file into a shell, talking to a database directly, and sharing a folder with the network. The other 20 were mistakes and are fixed. The current version interrupts those same 22 of the 461.
+- **Twenty-two of Holdshort's 42 first-try interruptions were on purpose**: discarding uncommitted work, publishing, a first-time destination or package, piping a file into a shell, talking to a database directly, and sharing a folder with the network. The other 20 were mistakes and are fixed. Since 0.35.0 the current version interrupts 11 of the 461: a first install of a package millions of people install every week (`requests`, `lodash`) no longer asks, and 11 of the 22 were only that. Look-alike names, releases known to have carried malicious code and packages from other sources still ask.
 
 ## Run it yourself
 
