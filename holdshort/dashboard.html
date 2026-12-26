@@ -442,7 +442,7 @@ function draw() {
   const left = Math.ceil(((s.guard || {}).tainted_until - Date.now() / 1000) / 60), seen = new Set();
   const fresh = !s.frozen && !s.events.some(e => e.kind === "call");
   put("welcome", fresh ? `<div class="panel"><b>While you wait for the first action, two things work right now</b>
-      <div class="row" style="margin-top:.8rem;align-items:center"><div>See Holdshort stop 310 known attacks on this computer. It runs none of them.</div>
+      <div class="row" style="margin-top:.8rem;align-items:center"><div>See Holdshort stop 320 known attacks on this computer. It runs none of them.</div>
         <button class="go" onclick="location.hash='#test';prove()">Run the attack test</button></div>
       <div class="row" style="margin-top:.8rem;align-items:center"><div>See what Holdshort would have done with your last 30 days of Claude Code.</div>
         <button onclick="location.hash='#routine';learn()">Look through my history</button></div>

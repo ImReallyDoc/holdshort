@@ -130,6 +130,7 @@ PROTECTED_MARKERS = [
     "/.factory/settings.json", "/.factory/settings.local.json", "/.factory/hooks.json",
     "/.codeium/windsurf/hooks.json", "/.codeium/hooks.json", "/.windsurf/hooks.json", "/etc/windsurf/",
     "/.augment/settings.json", "/.augment/settings.local.json", "/etc/augment/", "/programdata/augment/",
+    "/.qwen/settings.json", "/etc/qwen-code/", "/.kiro/hooks/", "/.kimi-code/config.toml",
     "/library/application support/holdshort/", "/programdata/holdshort/",
 ]
 

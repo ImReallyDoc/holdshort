@@ -35,7 +35,7 @@ import time
 
 IDLE = 30 * 60                  # seconds without a call before the checker leaves
 MAX_ITEM = 64 * 1024 * 1024     # no hook input comes near this; a bigger one is not ours
-AGENTS = ("claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf", "augment")
+AGENTS = ("claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf", "augment", "qwen", "kiro", "kimi")
 
 
 class _Leave(BaseException):

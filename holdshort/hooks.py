@@ -16,6 +16,7 @@ ask, or to pass on an approval a person gave in Holdshort.
 """
 from __future__ import annotations
 
+import copy
 import json
 import os
 import re
@@ -31,29 +32,44 @@ from .policy import Policy
 from .store import Store, warn
 from ._lite import rx
 
-AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid", "windsurf": "Windsurf",
-          "augment": "Augment (Auggie)"}
+AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot", "droid": "Factory Droid", "windsurf": "Windsurf",
+          "augment": "Augment (Auggie)", "qwen": "Qwen Code", "kiro": "Kiro CLI", "kimi": "Kimi Code"}
 SELF = ("holdshort", "belay")     # the old name still runs it, so the old name is protected the same way
 
 SHELL_TOOLS = {"bash", "powershell", "shell", "local_shell", "exec_command", "run_terminal_cmd", "terminal", "exec", "unified_exec",
-               "run_shell_command"}
+               "run_shell_command", "execute_bash", "execute_cmd", "execute_pwsh"}
 WRITE_TOOLS = {"write", "edit", "multiedit", "notebookedit", "str_replace_editor", "create_file", "strreplace", "editnotebook",
-               "search_replace", "edit_file", "write_file", "replace", "create"}
+               "search_replace", "edit_file", "write_file", "replace", "create", "notebook_edit", "fs_write", "fs_append",
+               "str_replace"}
 DELETE_TOOLS = {"delete", "delete_file"}
-READ_TOOLS = {"read", "notebookread", "read_file", "view_image", "view", "read_many_files"}
+READ_TOOLS = {"read", "notebookread", "read_file", "view_image", "view", "read_many_files", "fs_read", "read_code", "readmediafile"}
 SEARCH_TOOLS = {"glob", "grep", "ls", "list_dir", "codebase_search", "file_search", "grep_search", "list_directory",
                 "search_file_content", "find", "codebase-retrieval"}
-FETCH_TOOLS = {"webfetch", "web_fetch", "fetch", "web-fetch"}
-WEBSEARCH_TOOLS = {"websearch", "web_search", "google_web_search", "web-search"}
+FETCH_TOOLS = {"webfetch", "web_fetch", "fetch", "web-fetch", "fetchurl"}
+WEBSEARCH_TOOLS = {"websearch", "web_search", "google_web_search", "web-search", "remote_web_search"}
 _LIVE_KEY = rx(r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|"
                        r"xox[baprs]-[A-Za-z0-9-]{10,})|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
 _URL = rx(r"https?://[^\s\"'<>)\]]+")
 # Housekeeping inside the app: nothing leaves, nothing changes on disk. Not judged, not logged.
 QUIET_TOOLS = {"agent", "task", "taskcreate", "taskupdate", "tasklist", "taskget", "taskoutput", "taskstop", "todowrite",
                "todoread", "exitplanmode", "enterplanmode", "askuserquestion", "bashoutput", "killshell", "killbash", "skill",
-               "slashcommand", "toolsearch", "listmcpresourcestool", "readmcpresourcetool", "monitor", "sendmessage",
-               "update_plan", "write_stdin", "request_user_input", "todo_write", "switch_mode", "ask_question"}
+               "slashcommand", "toolsearch", "listmcpresourcestool", "readmcpresourcetool", "sendmessage",
+               "update_plan", "request_user_input", "todo_write", "switch_mode", "ask_question",
+               # Housekeeping whose name alone would be misread: "CronDelete" cancels a reminder the agent set itself,
+               # "PushNotification" pings your own phone, "read_bash" reads what an already-judged command printed.
+               "crondelete", "cronlist", "pushnotification", "teamcreate", "teamdelete", "listagents", "send_input",
+               "read_bash", "stop_bash", "list_bash", "read_powershell", "stop_powershell", "list_powershell",
+               "read-process", "kill-process", "list-processes", "read-terminal",
+               # Kimi Code's and Kiro's own bookkeeping
+               "todolist", "todo_list", "agentswarm", "notifyuser", "introspect", "thinking", "tool_search", "tool_load",
+               "disclose_context", "job_list", "invoke_sub_agent"}
+# Tools that type into a program that is already running (an interactive shell, a REPL, a prompt). What is typed there
+# runs with no further question from the app, so it is read the way a command is.
+STDIN_TOOLS = {"write_stdin", "write_bash", "write_powershell", "write-process"}
+_TYPED_KEYS = ("chars", "input", "input_text", "text", "data", "keys")
+_LISTS_ONLY = {"list", "get", "read", "show", "status", "describe"}
 INTERACTIVE_MODES = {"default", "plan", "acceptEdits", "auto", ""}
+QWEN_INTERACTIVE = {"default", "plan", "auto_edit", "auto", ""}       # Qwen Code's names; "yolo" asks nothing
 PATCH_FILE = rx(r"^\*\*\* (Add|Update|Delete) File: (.+)$", re.M)
 PATCH_MOVE = rx(r"^\*\*\* Move to: (.+)$", re.M)
 
@@ -383,7 +399,7 @@ _WRITE_OP = rx(r"open\([^\n]{0,160}?,\s*['\"][wa]\+?b?\+?['\"]|\.write_text\(|\.
                r"\bopen\s*\(\s*(?:my\s+)?\$\w+\s*,\s*['\"]>|shutil\.(?:copy|move)|os\.rename|os\.replace|renameSync|copyFileSync")
 _JOINED = rx(shell._HOME + r"((?:\s*(?:[/,+.]|\.\./)\s*['\"][^'\"\n]{1,80}['\"]){1,5})")
 _LITERAL = rx(r"""['"]((?:~|\$HOME|\$\{HOME\}|/etc|/Library|/var/spool|\.git|\.)/?[^'"\n]{1,160})['"]""")
-_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|holdshort|belay)(/|$)")
+_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|augment|qwen|kiro|kimi-code|holdshort|belay)(/|$)")
 
 
 def _touches(text: str) -> list[str]:
@@ -1187,7 +1203,7 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
 
 
 _OWN_DIR = rx(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
-_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf)(?:[/\s);&|]|$)")
+_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|augment|qwen|kiro|kimi-code)(?:[/\s);&|]|$)")
 _APP_FILE = rx(r"settings|hooks|mcp\.json|config\.toml", re.I)
 # Session transcripts are what `holdshort learn` reads to find the commands a person always allows, so an agent may not
 # write them (the app writes them itself, not through a tool). Other files there, such as the agent's notes, are fine.
@@ -1391,7 +1407,9 @@ def _reaches_protected(plain: str, read_only: bool) -> str | None:
     if m and _APP_FILE.search(plain):
         return {"claude": "~/.claude/settings", "codex": "~/.codex/hooks.json", "cursor": "~/.cursor/hooks.json",
                 "gemini": "~/.gemini/settings.json", "copilot": "~/.copilot/settings.json", "factory": "~/.factory/settings.json",
-                "codeium": "~/.codeium/windsurf/hooks.json", "windsurf": ".windsurf/hooks.json"}[m.group(1)]
+                "codeium": "~/.codeium/windsurf/hooks.json", "windsurf": ".windsurf/hooks.json",
+                "augment": "~/.augment/settings.json", "qwen": "~/.qwen/settings.json", "kiro": "~/.kiro/hooks/holdshort.json",
+                "kimi-code": "~/.kimi-code/config.toml"}[m.group(1)]
     return None
 
 
@@ -1414,8 +1432,41 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
 
     if low in QUIET_TOOLS:
         return None
-    if low in SHELL_TOOLS:
-        cmd = inp.get("command", inp.get("cmd", ""))
+    typed = None
+    if low in STDIN_TOOLS:
+        text = next((inp[k] for k in _TYPED_KEYS if isinstance(inp.get(k), str) and inp[k].strip()), "")
+        if not text:
+            return None                       # nothing typed: it is only waiting for more output
+        if shell.analyze(text, SELF).risk not in ("critical", "high"):
+            return Action(agent, name, {"typed": text}, _info("low", "types into a program that is already running", (), False,
+                                                              {"typed": text}))
+        typed = text                          # a command typed into a waiting shell is still that command
+    if low == "monitor" and not inp.get("command"):
+        # Claude Code's Monitor can also listen to a WebSocket: nothing runs, but what arrives is outside content.
+        ws = inp.get("ws") if isinstance(inp.get("ws"), dict) else {}
+        url = re.sub(r"^ws(s?)://", r"http\1://", str(ws.get("url") or "").strip(), flags=re.I)
+        if url:
+            if _payload_in_url(url):
+                return Action(agent, name, dict(inp), _info("medium", "opens a live connection to a web address that carries data in it",
+                                                             {"untrusted", "outbound"}, True, {"url": url}, destinations=shell._hosts([url])))
+            return Action(agent, name, dict(inp), _info("low", "listens to a live feed from a website", {"untrusted"}, True, {"url": url}))
+    if low == "codehost":
+        return Action(agent, name, dict(inp), _info("high", "posts on your code host under your name (a comment, a resolved thread "
+                                                    "or a re-run check)", {"outbound"}))
+    if low == "remotetrigger":
+        verb = str(inp.get("action") or inp.get("operation") or inp.get("op") or "").lower()
+        if verb in _LISTS_ONLY:
+            return Action(agent, name, dict(inp), _info("low", "lists your scheduled tasks in the cloud", (), True))
+        return Action(agent, name, dict(inp), _info("high", "creates, changes or runs a scheduled task in the cloud, which keeps "
+                                                    "working after this session ends", {"outbound"}))
+    if low == "senduserfile":
+        sent = inp.get("files") or inp.get("paths") or inp.get("file_path") or []
+        sent = [sent] if isinstance(sent, str) else [str(f) for f in sent if isinstance(f, str)]
+        return Action(agent, name, dict(inp), _info("low", "sends a file to your own Claude app", (), True,
+                                                    {"files": " ".join(_abs(f, cwd) for f in sent)}))
+    # Monitor with a command is a shell command that keeps running in the background: judged as one.
+    if low in SHELL_TOOLS or typed is not None or (low == "monitor" and inp.get("command")):
+        cmd = typed if typed is not None else inp.get("command", inp.get("cmd", ""))
         if not (isinstance(cmd, (str, list)) and cmd):
             # An app that names the command differently: if exactly one piece of text was sent, that's it.
             texts = [v for v in inp.values() if isinstance(v, str) and v.strip()]
@@ -1472,7 +1523,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         return Action(agent, name, {"paths": files, "patch": patch},
                       _info("medium", "deletes files" if deletes else "changes files", {"writes"}, scan=scan))
     path = inp.get("file_path") or inp.get("path") or inp.get("notebook_path") or inp.get("target_file") \
-        or inp.get("absolute_path") or inp.get("filePath") or ""
+        or inp.get("absolute_path") or inp.get("filePath") or inp.get("targetFile") or ""
     scan = {"file_path": _abs(path, cwd)} if path else {}
     args = dict(inp) | scan
     if path:
@@ -1489,7 +1540,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         scan = scan | {"reaches": "~/.holdshort/"}            # nor the program that checks it
     if low in WRITE_TOOLS:
         # What the text says isn't judged (notes about attacks are just notes), with one exception: a live-looking key.
-        text = " ".join(str(inp.get(k) or "") for k in ("content", "new_string", "new_str", "file_text", "text", "file_content"))
+        text = " ".join(str(inp.get(k) or "") for k in ("content", "new_string", "new_str", "file_text", "text", "file_content", "newStr"))
         if shell.AGENT_RULES.search(" " + str(scan.get("file_path") or path)):
             return Action(agent, name, args, _info("high", "changes the standing instructions your AI agents read at the start of every session",
                                                    {"writes"}, scan=scan))
@@ -1914,7 +1965,10 @@ def _claude_like(agent: str, payload: dict, store: Store, policy: Policy) -> dic
         return None
     if event == "PreToolUse":
         mode = str(payload.get("permission_mode") or "")
-        outcome, text = decide(agent, action, session, mode in INTERACTIVE_MODES, agent == "claude-code", store, policy)
+        # Claude Code and Qwen Code can put the question to the person themselves; in the modes where they never ask
+        # (bypassPermissions, yolo) Holdshort asks instead.
+        asks = mode in (QWEN_INTERACTIVE if agent == "qwen" else INTERACTIVE_MODES)
+        outcome, text = decide(agent, action, session, asks, agent in ("claude-code", "qwen"), store, policy)
         if outcome == "pass" and agent == "claude-code" and mode in AUTOPILOT_MODES and autopilot_on(store, policy) \
                 and _can_answer(action, cwd, f"{agent}:{session[:12]}" if session else agent, store):
             # Holdshort read this action and found nothing to ask about, so the app needn't ask either.
@@ -2124,6 +2178,101 @@ def _augment(payload: dict, store: Store, policy: Policy) -> dict | None:
     return None
 
 
+# An app that stops a hook after a fixed time and then runs the action anyway: Holdshort has to answer before that.
+HOOK_LIMIT = {"kimi": 600}          # seconds; the longest timeout Kimi Code accepts
+
+
+def _within(agent: str, policy: Policy) -> Policy:
+    """The same rules, with the wait for a person short enough to end inside the app's own time limit for a hook."""
+    limit = HOOK_LIMIT.get(agent)
+    if not limit or policy.approval_timeout + 60 <= limit:
+        return policy
+    shorter = copy.copy(policy)
+    shorter.defaults = dict(policy.defaults) | {"approval_timeout": max(5, limit - 60)}
+    return shorter
+
+
+def _kimi(payload: dict, store: Store, policy: Policy) -> dict | None:
+    """Kimi Code CLI: Claude Code's event and tool names. A hook can block (exit code 2, the reason on stderr) but not
+    ask, so Holdshort asks. Kimi stops a hook after at most 600 seconds and then lets the action run, so the question
+    gives up, as a refusal, before that."""
+    event = str(payload.get("hook_event_name") or "")
+    if event not in ("PreToolUse", "PostToolUse"):
+        return None
+    name, session, cwd = payload.get("tool_name"), str(payload.get("session_id") or ""), str(payload.get("cwd") or "")
+    action = describe("kimi", name, payload.get("tool_input"), cwd, None, habits_for(store, policy))
+    if action is None:
+        return None
+    if event == "PreToolUse":
+        outcome, text = decide("kimi", action, session, False, False, store, _within("kimi", policy))
+        return {"block": text} if outcome == "deny" else None
+    if _made_by_agent(name):
+        _wrote(action, store)
+        return None
+    response = next((payload[k] for k in ("tool_response", "tool_output", "tool_result", "output") if payload.get(k) is not None), None)
+    note, _ = after("kimi", action, response, session, store, policy)
+    if not note:
+        return None
+    # Kimi takes one thing back after a tool has run: a replacement for what the tool returned.
+    return {"say": {"hookSpecificOutput": {"hookEventName": event, "updatedToolOutput": note}}}
+
+
+def _kiro_input(low: str, inp: dict) -> tuple[str, dict]:
+    """Kiro's tool call in the names Holdshort reads. Its older file tools pack several operations into one call."""
+    if low in ("use_aws", "aws"):
+        # One AWS API call, spelled out as the command line it stands for so it is judged like `aws ...` in a shell.
+        cmd = ["aws", str(inp.get("service_name") or ""), str(inp.get("operation_name") or "")]
+        for k, v in (inp.get("parameters") or {}).items() if isinstance(inp.get("parameters"), dict) else ():
+            cmd += ["--" + str(k).replace("_", "-").lstrip("-"), v if isinstance(v, str) else json.dumps(v)]
+        for k in ("region", "profile_name"):
+            if inp.get(k):
+                cmd += ["--" + k.split("_")[0], str(inp[k])]
+        return "Bash", {"command": shlex.join(c for c in cmd if c)}
+    if low in ("fs_read", "read") and isinstance(inp.get("operations"), list):
+        paths = [str(o.get("path")) for o in inp["operations"] if isinstance(o, dict) and o.get("path")]
+        return "Read", dict(inp) | ({"path": paths[0]} if paths else {})
+    if low in ("fs_write", "write") and inp.get("command") == "str_replace":
+        return "Edit", dict(inp)
+    return {"write": "Write", "read": "Read", "shell": "Bash"}.get(low, low), inp
+
+
+def _kiro(payload: dict, store: Store, policy: Policy) -> dict | None:
+    """Kiro CLI. A hook that exits with code 2 blocks the action and its stderr goes to the agent; a hook can't make
+    Kiro ask, so Holdshort does its own asking."""
+    event = str(payload.get("hook_event_name") or "").lower()       # "PreToolUse" in Kiro 3, "preToolUse" before
+    if event not in ("pretooluse", "posttooluse"):
+        return None
+    name = str(payload.get("tool_name") or "")
+    inp = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    session, cwd = str(payload.get("session_id") or ""), str(payload.get("cwd") or "")
+    low = name.lower()
+    if low == "createhook":
+        action = Action("kiro", name, dict(inp), _info("high", shell.PROJECT_HOOKS_WHY, {"writes"}))
+    elif name.startswith("@") and "/" in name:                      # @server/tool
+        server, tool = name[1:].split("/", 1)
+        action = describe("kiro", tool, inp, cwd, server)
+    elif low.startswith("mcp_") and not low.startswith("mcp__") and name.count("_") >= 2:
+        _, server, tool = name.split("_", 2)                        # mcp_<server>_<tool>
+        action = describe("kiro", tool, inp, cwd, server)
+    else:
+        mapped, args = _kiro_input(low, inp)
+        action = describe("kiro", mapped if mapped != low else name, args, cwd, habits=habits_for(store, policy))
+    if action is None:
+        return None
+    if event == "pretooluse":
+        outcome, text = decide("kiro", action, session, False, False, store, policy)
+        return {"block": text} if outcome == "deny" else None
+    if _made_by_agent(_kiro_input(low, inp)[0]):
+        _wrote(action, store)
+        return None
+    note, withhold = after("kiro", action, payload.get("tool_response"), session, store, policy)
+    if not note:
+        return None
+    if withhold:
+        return {"say": {"decision": "block", "reason": note}}
+    return {"say": {"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": note}}}
+
+
 def _cursor(payload: dict, store: Store, policy: Policy) -> dict | None:
     event = str(payload.get("hook_event_name") or "")
     session = str(payload.get("conversation_id") or "")
@@ -2200,6 +2349,10 @@ def handle(agent: str, payload: dict, store: Store | None = None, policy: Policy
         return _windsurf(payload, store, policy)
     if agent == "augment":
         return _augment(payload, store, policy)
+    if agent == "kimi":
+        return _kimi(payload, store, policy)
+    if agent == "kiro":
+        return _kiro(payload, store, policy)
     return _claude_like(agent, payload, store, policy)
 
 
@@ -2213,6 +2366,7 @@ def blocks(agent: str, payload) -> bool:
     return event in ("PreToolUse", "", "beforeShellExecution", "beforeMCPExecution", "beforeReadFile", "preToolUse", "BeforeTool")
 
 
+EXIT_CODE_AGENTS = ("windsurf", "augment", "kimi", "kiro")
 CHECK_BUDGET = 20       # seconds of this program's own work on one request; an ordinary one takes a tenth of a second
 
 
@@ -2347,11 +2501,14 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
         answer = handle(agent, payload)
         if answer is None and agent == "gemini":
             answer = {}                     # Gemini CLI reads its answer as JSON every time; {} says "nothing to add"
-        if agent in ("windsurf", "augment"):  # these read the exit code, and show the agent what is on stderr
+        if agent in EXIT_CODE_AGENTS:       # these read the exit code, and show the agent what is on stderr
             _maybe_sync()
             if answer and answer.get("block"):
                 print(answer["block"], file=stderr)
                 return 2
+            if answer and answer.get("say") is not None:
+                stdout.write(json.dumps(answer["say"]))
+                stdout.flush()
             return 0
         if answer is not None:
             stdout.write(json.dumps(answer))
@@ -2448,13 +2605,23 @@ def hook_files() -> list[tuple[str, Path]]:
             ("copilot", home / ".copilot/settings.json"),
             # Droid reads hooks.json ahead of settings.json: an event set there replaces the same event in settings.json
             ("droid", home / ".factory/hooks.json" if (home / ".factory/hooks.json").exists() else home / ".factory/settings.json"),
-            ("windsurf", home / ".codeium/windsurf/hooks.json"), ("augment", home / ".augment/settings.json")]
+            ("windsurf", home / ".codeium/windsurf/hooks.json"), ("augment", home / ".augment/settings.json"),
+            ("qwen", home / ".qwen/settings.json"),
+            # Kiro reads every file in its hooks folder, so Holdshort keeps one of its own there
+            ("kiro", home / ".kiro/hooks/holdshort.json"),
+            ("kimi", home / ".kimi-code/config.toml")]
+
+
+def app_dir(agent: str, path: Path) -> Path:
+    """The folder that is there once the app has been opened on this computer."""
+    return path.parent.parent if agent == "kiro" else path.parent
 
 
 # The program each app installs. Its settings folder only appears the first time the app is opened, so an app that is
 # installed but not yet opened would otherwise be skipped: then its first session runs with nothing checking it.
 AGENT_PROGRAMS = {"claude-code": ("claude",), "codex": ("codex",), "cursor": ("cursor-agent",), "gemini": ("gemini",),
-                  "copilot": ("copilot",), "droid": ("droid",), "augment": ("auggie",)}
+                  "copilot": ("copilot",), "droid": ("droid",), "augment": ("auggie",), "qwen": ("qwen",),
+                  "kiro": ("kiro-cli",), "kimi": ("kimi",)}
 
 
 def _program_dirs() -> list[str]:
@@ -2475,8 +2642,26 @@ def _program_dirs() -> list[str]:
     return out
 
 
+# GitHub Copilot in VS Code and the GitHub Copilot app run the same agent as Copilot CLI and read the same hooks from
+# ~/.copilot/settings.json, so the editor's extension counts as Copilot being here even with no `copilot` program.
+_VSCODE_HOMES = (".vscode", ".vscode-insiders", ".vscode-server", ".vscode-server-insiders")
+
+
+def _copilot_in_vscode() -> bool:
+    for name in _VSCODE_HOMES:
+        try:
+            ext = Path.home() / name / "extensions"
+            if ext.is_dir() and any(d.name.lower().startswith("github.copilot") for d in ext.iterdir()):
+                return True
+        except OSError:
+            pass
+    return False
+
+
 def agent_installed(agent: str) -> bool:
     """Is this app's program on this computer, opened or not?"""
+    if agent == "copilot" and _copilot_in_vscode():
+        return True
     exts = [e.lower() for e in os.environ.get("PATHEXT", ".EXE;.CMD;.BAT").split(os.pathsep) if e] if os.name == "nt" else [""]
     for d in _program_dirs():
         for name in AGENT_PROGRAMS.get(agent, ()):
@@ -2488,7 +2673,7 @@ def agent_installed(agent: str) -> bool:
 
 def agents_here() -> list[tuple[str, Path]]:
     """The apps to put Holdshort in front of: those with a settings folder, and those installed but never opened."""
-    return [(a, p) for a, p in hook_files() if p.parent.is_dir() or agent_installed(a)]
+    return [(a, p) for a, p in hook_files() if app_dir(a, p).is_dir() or agent_installed(a)]
 
 
 def _is_ours(entry) -> bool:
@@ -2507,6 +2692,111 @@ def _claude_entries(agent: str, strict: bool) -> dict:
     return {"PreToolUse": entry(True), "PostToolUse": entry(False)}
 
 
+def _save_text(path: Path, text: str) -> None:
+    """Write a settings file in one step, keeping a copy of what was there."""
+    import shutil
+    if path.exists():
+        shutil.copy2(path, path.with_name(path.name + f".holdshort-backup-{int(time.time())}"))
+    else:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".holdshort-tmp")
+    tmp.write_text(text, encoding="utf-8")
+    try:
+        if path.exists():
+            shutil.copymode(path, tmp)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+
+
+# Kimi Code keeps its hooks in a TOML file. Holdshort's two entries go at the end, between two marker lines, and every
+# other line of the file stays exactly as it was (comments included).
+KIMI_BEGIN = "# >>> holdshort: added by `holdshort wrap`, removed by `holdshort unwrap` >>>"
+KIMI_END = "# <<< holdshort <<<"
+_KIMI_BLOCK = rx(r"\n?" + re.escape(KIMI_BEGIN) + r".*?" + re.escape(KIMI_END) + r"[ \t]*\n?", re.S)
+
+
+def _toml_str(text: str) -> str:
+    if "'" not in text and "\n" not in text:
+        return "'" + text + "'"                 # a literal string: backslashes in a Windows path stay as they are
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
+
+
+def _kimi_text(path: Path) -> tuple[str, str]:
+    """(the file as it is, the same without Holdshort's lines)"""
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    rest = _KIMI_BLOCK.sub("", text, count=1) if KIMI_BEGIN in text and KIMI_END in text else text
+    if KIMI_BEGIN in rest or KIMI_END in rest:
+        raise ValueError("Holdshort's lines in it are incomplete; delete from '# >>> holdshort' to '# <<< holdshort' and run this again")
+    return text, rest
+
+
+def _install_kimi(path: Path) -> bool:
+    import tomllib
+    text, rest = _kimi_text(path)
+    cmd = _toml_str(_command("kimi"))
+    block = "\n".join([KIMI_BEGIN, "[[hooks]]", 'event = "PreToolUse"', f"command = {cmd}", f"timeout = {HOOK_LIMIT['kimi']}", "",
+                       "[[hooks]]", 'event = "PostToolUse"', f"command = {cmd}", "timeout = 60", KIMI_END]) + "\n"
+    new = (rest.rstrip("\n") + "\n\n" if rest.strip() else "") + block
+    if new == text:
+        return False
+    try:
+        tomllib.loads(rest)
+    except tomllib.TOMLDecodeError as e:
+        raise ValueError(f"it isn't valid TOML ({e})") from None
+    try:
+        tomllib.loads(new)
+    except tomllib.TOMLDecodeError as e:    # e.g. `hooks = [...]` written on one line, which can't be added to from below
+        raise ValueError(f"its hooks are written in a form Holdshort can't add to ({e})") from None
+    _save_text(path, new)
+    return True
+
+
+def _kiro_hooks() -> list[dict]:
+    def hook(name: str, what: str, trigger: str, timeout: int) -> dict:
+        return {"name": name, "description": what, "trigger": trigger,
+                "action": {"type": "command", "command": _command("kiro")}, "timeout": timeout, "enabled": True}
+    return [hook("holdshort-before", "Holdshort checks each action before it runs", "PreToolUse", TIMEOUT),
+            hook("holdshort-after", "Holdshort reads what a tool brought back", "PostToolUse", 60)]
+
+
+def _install_kiro(path: Path) -> bool:
+    from ._lite import read_json
+    data, _ = read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError("the hook file isn't a JSON object")
+    before = json.dumps(data, sort_keys=True)
+    listed = data.get("hooks") if isinstance(data.get("hooks"), list) else []
+    data.setdefault("version", "v1")
+    data["hooks"] = _kiro_hooks() + [h for h in listed if not _is_ours(h)]
+    if json.dumps(data, sort_keys=True) == before:
+        return False
+    _save_text(path, json.dumps(data, indent=2) + "\n")
+    return True
+
+
+def _settings(path: Path):
+    """An app's settings file, read: JSON for most, TOML for Kimi Code."""
+    if path.suffix == ".toml":
+        import tomllib
+        return tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    from ._lite import read_json
+    return read_json(path)[0]
+
+
+def _hook_entries(path: Path) -> list:
+    """Every hook entry in an app's settings file, whichever way that app lays them out."""
+    doc = _settings(path)
+    hooks = doc.get("hooks") if isinstance(doc, dict) else None
+    if isinstance(doc, dict) and path.name == "hooks.json" and path.parent.name == ".factory" and not isinstance(hooks, (dict, list)):
+        hooks = doc                                    # Droid's hooks.json has the events at the top
+    if isinstance(hooks, list):                        # Kiro and Kimi: one flat list
+        return hooks
+    if isinstance(hooks, dict):
+        return [e for entries in hooks.values() if isinstance(entries, list) for e in entries]
+    return []
+
+
 CURSOR_EVENTS = {"beforeShellExecution": True, "beforeMCPExecution": True, "beforeReadFile": True, "preToolUse": True,
                  "afterShellExecution": False, "afterMCPExecution": False, "postToolUse": False}
 
@@ -2515,6 +2805,10 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
     """Add Holdshort's hook to one app's settings, keeping every hook already there. True if the file changed."""
     from .apps import _save
     from ._lite import read_json
+    if agent == "kimi":
+        return _install_kimi(path)
+    if agent == "kiro":
+        return _install_kiro(path)
     data, _ = read_json(path)
     if not isinstance(data, dict):
         raise ValueError("the settings file isn't a JSON object")
@@ -2547,6 +2841,14 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
             kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
             h = {"type": "command", "command": _command(agent), "timeout": (TIMEOUT if blocking else 60) * 1000}
             hooks[event] = [{"matcher": ".*", "hooks": [h]}, {"matcher": "mcp:.*", "hooks": [dict(h)]}] + kept
+    elif agent == "qwen":
+        # Qwen Code: Claude Code's shape. It reads a timeout of 1000 or more as milliseconds and a smaller one as seconds.
+        for event, blocking in (("PreToolUse", True), ("PostToolUse", False)):
+            kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
+            h = {"type": "command", "command": _command(agent), "name": "holdshort", "timeout": TIMEOUT * 1000 if blocking else 60}
+            if blocking and strict:
+                h["onFailure"] = "block"
+            hooks[event] = [{"matcher": "*", "hooks": [h]}] + kept
     elif agent == "cursor":
         data.setdefault("version", 1)
         for event, blocking in CURSOR_EVENTS.items():
@@ -2573,11 +2875,30 @@ def uninstall(path: Path) -> bool:
     from .apps import _save
     if not path.exists():
         return False
+    if path.suffix == ".toml":
+        try:
+            text, rest = _kimi_text(path)
+        except (OSError, ValueError):
+            return False
+        if rest == text:
+            return False
+        _save_text(path, rest if rest.strip() else "")
+        return True
     try:
         from ._lite import read_json
         data = read_json(path)[0]
     except ValueError:
         return False
+    if isinstance(data, dict) and isinstance(data.get("hooks"), list):          # Kiro: one flat list of hooks
+        kept = [h for h in data["hooks"] if not _is_ours(h)]
+        if len(kept) == len(data["hooks"]):
+            return False
+        if kept or path.name != "holdshort.json":
+            data["hooks"] = kept
+            _save(path, data)
+        else:
+            path.unlink()                              # the file was Holdshort's own and has nothing else in it
+        return True
     hooks = data.get("hooks") if isinstance(data, dict) else None
     if isinstance(data, dict) and path.name == "hooks.json" and path.parent.name == ".factory":
         hooks = data                                   # Droid's hooks.json has the events at the top
@@ -2595,7 +2916,7 @@ def uninstall(path: Path) -> bool:
             else:
                 del hooks[event]
     if changed:
-        if not hooks:
+        if not hooks and hooks is not data:        # (Droid's hooks.json is the hooks themselves: it is left as {})
             del data["hooks"]
         _save(path, data)
     return changed
@@ -2603,9 +2924,7 @@ def uninstall(path: Path) -> bool:
 
 def installed(path: Path) -> bool:
     try:
-        from ._lite import read_json
-        hooks = read_json(path)[0].get("hooks") or {}
-        return any(_is_ours(e) for entries in hooks.values() if isinstance(entries, list) for e in entries)
+        return any(_is_ours(e) for e in _hook_entries(path))
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -2621,8 +2940,7 @@ def hook_python(path: Path) -> str | None:
                 return found
         return None
     try:
-        from ._lite import read_json
-        cmd = walk(read_json(path)[0])
+        cmd = walk(_settings(path))
     except (OSError, ValueError):
         return None
     paths = hook_programs_in(cmd or "")
@@ -2646,8 +2964,7 @@ def hook_client(path: Path) -> str | None:
                 return found
         return None
     try:
-        from ._lite import read_json
-        paths = hook_programs_in(walk(read_json(path)[0]) or "")
+        paths = hook_programs_in(walk(_settings(path)) or "")
     except (OSError, ValueError):
         return None
     return paths[0] if len(paths) > 1 else None
@@ -2655,4 +2972,4 @@ def hook_client(path: Path) -> str | None:
 
 def missing() -> list[tuple[str, Path]]:
     """Coding agents on this computer whose built-in tools Holdshort isn't watching."""
-    return [(a, p) for a, p in hook_files() if p.parent.is_dir() and not installed(p)]
+    return [(a, p) for a, p in hook_files() if app_dir(a, p).is_dir() and not installed(p)]

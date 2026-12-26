@@ -294,7 +294,7 @@ def _add_hooks(strict: bool, only: str | None = None) -> int:
     for agent, path in _hook_targets(only):
         try:
             from ._lite import read_json
-            loose = read_json(path)[1]
+            loose = path.suffix == ".json" and read_json(path)[1]
             changed = install(agent, path, strict)
         except (OSError, ValueError) as e:
             _NOT_SET_UP.append(AGENTS[agent])
@@ -317,7 +317,7 @@ def _add_hooks(strict: bool, only: str | None = None) -> int:
             print(f"{AGENTS[agent]}: Holdshort now checks its shell commands, file changes and web fetches."
                   + ("" if agent == "claude-code" else " (built from the app's hook documentation; not yet run against the app itself)")
                   + (f"\n          {AGENTS[agent].split(' (')[0]} can only block or allow, so questions about its actions appear on the Holdshort dashboard."
-                     if agent in ("windsurf", "augment") else ""))
+                     if agent in ("windsurf", "augment", "kiro", "kimi") else ""))
     store._set("hooks_installed", sorted(known))
     return n
 
@@ -1087,7 +1087,7 @@ def main(argv: list[str] | None = None) -> int:
     w.set_defaults(fn=cmd_wrap)
 
     hk = sub.add_parser("hook", help="check one action from a coding agent (called by the app, not by you)")
-    hk.add_argument("agent", choices=["claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf", "augment"])
+    hk.add_argument("agent", choices=["claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf", "augment", "qwen", "kiro", "kimi"])
     hk.set_defaults(fn=cmd_hook)
 
     u = sub.add_parser("unwrap", help="undo `holdshort wrap`")

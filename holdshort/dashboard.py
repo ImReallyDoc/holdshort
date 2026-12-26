@@ -85,7 +85,7 @@ def make_handler(store: Store, token: str, port: int, key: str | None = None):
         return out
 
     def agents() -> list[dict]:
-        return [{"id": a, "name": hooks.AGENTS[a], "present": p.parent.is_dir(), "watched": hooks.installed(p)}
+        return [{"id": a, "name": hooks.AGENTS[a], "present": hooks.app_dir(a, p).is_dir(), "watched": hooks.installed(p)}
                 for a, p in hooks.hook_files()]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
