@@ -17,6 +17,13 @@ holdshort unwrap      # removes it again
 
 With both installed, the hook from `holdshort wrap` does the checking and the plugin stays out of the way. An agent may not edit files under `~/.claude/plugins`, so it cannot rewrite the plugin to switch the check off.
 
+## Two ways to install for Gemini CLI
+
+- **As an extension**: `gemini extensions install https://github.com/ImReallyDoc/holdshort`. Nothing else to install; Holdshort is bundled. macOS and Linux, Python 3.11 or newer. The repository carries the manifest Gemini CLI looks for (`gemini-extension.json`) and Gemini's two events in `hooks/hooks.json`, next to Claude Code's; each app reads the event names it knows.
+- **With the command line**: `holdshort wrap`. This also covers MCP servers and the other apps, and works on Windows.
+
+With both installed, the hook from `holdshort wrap` does the checking and the extension stays out of the way. An agent may not run `gemini extensions uninstall holdshort` or `gemini extensions disable holdshort`, or change the files under `~/.gemini/extensions/holdshort`. Both ways are run inside the real Gemini CLI on every change.
+
 ## How it works
 
 Each app lets a program look at every action before it runs. `holdshort wrap` registers `holdshort hook <app>` as that program. For every action the app sends a description; Holdshort judges it with the same pipeline it uses for MCP calls (kill switch, decoy secrets, your rules, risk, budgets, data-flow tracking, approvals, undo, the audit log) and answers allow, ask or deny.
