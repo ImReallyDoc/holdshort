@@ -173,6 +173,27 @@ jobs:
         env:
           HOLDSHORT_NEED_CLAUDE: "1"
         run: python tests/real_claude_code.py
+  # The same inside the real Codex CLI.
+  real-codex:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install -e ".[dev]"
+          npm install -g @openai/codex
+          codex --version
+      - name: Run Holdshort's hook inside Codex
+        env:
+          HOLDSHORT_NEED_CODEX: "1"
+        run: python tests/real_codex.py
   # Holdshort in front of the official MCP servers: every result must match a direct connection.
   real-servers:
     runs-on: ubuntu-latest
