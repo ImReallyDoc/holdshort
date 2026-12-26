@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 import sys
 import time
 from pathlib import Path
@@ -206,8 +207,9 @@ class _Kept:
 class Store:
     def __init__(self, path: Path | str | None = None, keep_open: bool = False):
         """keep_open: use one connection for the life of this object (a single check); left False for anything that
-        runs for long or from several threads (the proxy, the dashboard)."""
-        self._kept = None
+        runs for long (the proxy, the dashboard). Each thread keeps its own: a connection can't be handed from the
+        thread that judges an action to the one that waits for a person's answer about it."""
+        self._kept = threading.local()
         self._keep = keep_open
         os.umask(0o077)  # anything we create is private to this user
         if path is None:
@@ -243,8 +245,9 @@ class Store:
                 pass
 
     def _con(self) -> sqlite3.Connection:
-        if self._kept is not None:
-            return self._kept
+        kept = getattr(self._kept, "con", None)
+        if kept is not None:
+            return kept
         con = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         try:
             con.execute("PRAGMA journal_mode=WAL")
@@ -254,8 +257,8 @@ class Store:
             raise
         con.row_factory = sqlite3.Row
         if self._keep:
-            self._kept = _Kept(con)
-            return self._kept
+            self._kept.con = _Kept(con)
+            return self._kept.con
         return con
 
     @staticmethod
