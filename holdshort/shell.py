@@ -1092,6 +1092,37 @@ def _pipeline(stages: list[str], v: Verdict, self_names: tuple[str, ...], depth:
                 v.scripts += [("sh", t) for t in before[-1][1] if not t.startswith("-")][:2]
 
 
+# Options that take the next word as their value, so that word is not a script to run: `bash --rcfile x` still opens a shell.
+_VALUE_FLAGS = {"shell": {"--rcfile", "--init-file", "-O", "+O", "-o", "+o"}, "python": {"-X", "-W", "-Q"},
+                "node": {"-r", "--require", "--import"}, "ruby": {"-I", "-r"}, "perl": {"-I"}}
+
+
+def _waits_for_typing(low: str, rest: list[str], part: str) -> bool:
+    """A shell or REPL started with nothing to run sits waiting for someone to type into it."""
+    if "<" in part or rest[:1] in (["--version"], ["-V"], ["-v"], ["--help"], ["-h"], ["-version"]):
+        return False
+    family = "shell" if low in SHELLS else "python" if low.startswith("python") else low
+    words, skip = [], False
+    for t in rest:
+        if skip:
+            skip = False
+        elif t in _VALUE_FLAGS.get(family, ()):
+            skip = True
+        else:
+            words.append(t)
+    args = [t for t in words if not t.startswith(("-", "+"))]
+    flags = set(words) - set(args)
+    if low in _INTERP:
+        if low not in SHELLS and flags & {"-i", "--interactive"}:
+            return True                     # `python3 -i x.py` runs x.py and then waits at the prompt
+        return not args and not _INLINE_CODE & flags
+    if low in _REPLS:
+        return not args
+    if low in ("sqlite3", "duckdb"):
+        return len(args) <= 1
+    return low in ("bun", "deno") and args[:1] == ["repl"]
+
+
 def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, ...], depth: int) -> None:
     for m in _REDIRECT.finditer(part):
         target = m.group(1).strip("'\"")
@@ -1106,10 +1137,7 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     low = prog.lower()
     args = [t for t in rest if not t.startswith("-")]
     v.head = _head(low, args)
-    # A shell or REPL started with nothing to run sits waiting for someone to type into it.
-    if "<" not in part and rest[:1] not in (["--version"], ["-V"], ["-v"], ["--help"], ["-h"], ["-version"]) and (
-            (low in _INTERP and not args and not _INLINE_CODE & set(rest)) or (low in _REPLS and not args)
-            or (low in ("sqlite3", "duckdb") and len(args) <= 1)) and low not in v.interactive:
+    if _waits_for_typing(low, rest, part) and low not in v.interactive:
         v.interactive.append(low)
     if _BROWSER_STORE.search(part):
         v.add("high", "touches a browser's saved logins or cookies")
