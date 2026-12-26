@@ -24,6 +24,34 @@
           }
         ]
       }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "holdshort",
+            "type": "command",
+            "command": "sh \"${extensionPath}/scripts/holdshort-hook\" gemini",
+            "timeout": 3700000,
+            "description": "Holdshort checks this action before it runs"
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "holdshort",
+            "type": "command",
+            "command": "sh \"${extensionPath}/scripts/holdshort-hook\" gemini",
+            "timeout": 60000,
+            "description": "Holdshort reads what this action returned"
+          }
+        ]
+      }
     ]
   }
 }
