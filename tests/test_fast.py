@@ -129,15 +129,20 @@ def test_the_exit_code_and_message_come_through_for_windsurf(client, home):
     assert plain[0] == 2 and fast == plain
 
 
-def test_augment_goes_through_the_checker_with_the_same_answer(client, home):
+def test_the_newer_apps_go_through_the_checker_with_the_same_answer(client, home):
     h, env, servers = home
     start_checker(h, env, servers)
-    for cmd, code in (("rm -rf ~", 2), ("npm test", 0)):
-        data = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "bash", "tool_input": {"command": cmd},
-                           "cwd": str(h / "proj"), "is_mcp_tool": False})
-        plain = run(PLAIN + ["augment"], data, h, env)
-        fast = run([client] + PLAIN + ["augment"], data, h, env)
-        assert plain[0] == code and fast == plain, cmd
+    for agent, tool in (("augment", "bash"), ("kimi", "Bash"), ("kiro", "execute_bash")):       # these answer by exit code
+        for cmd, code in (("rm -rf ~", 2), ("npm test", 0)):
+            data = json.dumps({"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": cmd},
+                               "cwd": str(h / "proj"), "is_mcp_tool": False})
+            plain = run(PLAIN + [agent], data, h, env)
+            fast = run([client] + PLAIN + [agent], data, h, env)
+            assert plain[0] == code and fast == plain, (agent, cmd)
+    data = json.dumps({"hook_event_name": "PreToolUse", "tool_name": "run_shell_command", "tool_input": {"command": "rm -rf ~"},
+                       "cwd": str(h / "proj"), "permission_mode": "default"})
+    plain = run(PLAIN + ["qwen"], data, h, env)
+    assert b'"deny"' in plain[1] and run([client] + PLAIN + ["qwen"], data, h, env) == plain
 
 
 def test_empty_and_broken_input_get_the_same_answer(client, home):
