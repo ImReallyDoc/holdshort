@@ -27,6 +27,12 @@
   it reads the other apps' settings and the folders it has worked in lately. A finding goes on the dashboard, into a
   desktop notification and, in Claude Code, into a notice in the session. It is said once per file, and again if the
   file changes.
+- **Holdshort is now a Gemini CLI extension too.** `gemini extensions install https://github.com/ImReallyDoc/holdshort`
+  is the whole install on macOS and Linux: Holdshort is bundled, as it is in the Claude Code plugin, and Gemini CLI's shell
+  commands, file changes and MCP tool calls are checked from the next session on. The repository now carries
+  `gemini-extension.json`, and `hooks/hooks.json` holds Gemini's two events next to Claude Code's (each app reads the names
+  it knows; both were run in the real apps). An agent may not uninstall or disable the extension, or the Claude Code
+  plugin under its other spelling (`claude plugins uninstall`), which was let through before.
 - **Tested inside the real Gemini CLI and Qwen Code too.** `tests/real_gemini_cli.py` and `tests/real_qwen_code.py` run
   the programs themselves, as the Claude Code and Codex tests do, and CI runs all four on every change. Both hooks had
   been built from documentation; both worked as built, including for an MCP server's tools.

@@ -158,6 +158,16 @@ Inside a Claude Code session, on macOS or Linux with Python 3.11 or newer:
 
 That is the whole install. Holdshort is bundled in the plugin, and from the next action on, every shell command, file change and web fetch is checked. `/holdshort:status` shows what it has allowed, asked about and blocked. The plugin covers Claude Code's own tools; to also cover MCP servers, Codex, Cursor and other apps, install the command line as described under Quick start. If both are installed, the plugin steps aside so nothing is asked twice.
 
+## Install as a Gemini CLI extension
+
+On macOS or Linux with Python 3.11 or newer:
+
+```
+gemini extensions install https://github.com/ImReallyDoc/holdshort
+```
+
+That is the whole install. Holdshort is bundled in the extension, and from the next session on, Gemini CLI's shell commands, file changes and MCP tool calls are checked before they run. It covers Gemini CLI only; for the other apps, and for the dashboard as a command, install the command line as described under Quick start. If both are installed, the extension steps aside. On Windows, use the command line: the extension's launcher is a shell script.
+
 ## Coding agents: the shell and file tools too
 
 Most of what a coding agent does never touches an MCP server: it runs terminal commands, edits files and fetches web pages with tools built into the app. `holdshort wrap` adds a hook to each of the twelve coding agents it supports ([the list](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#who-gets-asked)) so those go through the same checks.
