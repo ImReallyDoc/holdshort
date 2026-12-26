@@ -151,6 +151,28 @@ jobs:
       - name: Why did it fail?
         if: failure()
         run: docker logs --tail 60 holdshort || true
+  # The hook inside the real Claude Code program. A scripted stand-in for the model asks for each action; the event,
+  # Holdshort's answer and what Claude Code does with it are the real thing.
+  real-claude-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install -e ".[dev]"
+          npm install -g @anthropic-ai/claude-code
+          claude --version
+      - name: Run Holdshort's hook inside Claude Code
+        env:
+          HOLDSHORT_NEED_CLAUDE: "1"
+        run: python tests/real_claude_code.py
   # Holdshort in front of the official MCP servers: every result must match a direct connection.
   real-servers:
     runs-on: ubuntu-latest
