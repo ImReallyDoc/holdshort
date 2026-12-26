@@ -2,7 +2,7 @@
 
 **Your AI agent stops nagging you, and the dangerous things still get stopped.**
 
-Coding agents ask permission all day, so people stop reading the question and click yes, or switch the questions off. Holdshort reads each action before it happens, the shell command itself and not just words in it. Routine work runs without a word. Publishing, sending, deleting and changing the system wait for you. A short list, such as `curl … | sh` or wiping your home folder, is refused outright. It works with Claude Code, Codex, Cursor, Gemini CLI and Copilot CLI, and in front of any MCP server. It runs on macOS, Linux and Windows, and reads PowerShell and cmd commands as well as bash. A check takes about 10 ms on macOS and Linux and about 60 ms on Windows, [how](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#the-fast-path).
+Coding agents ask permission all day, so people stop reading the question and click yes, or switch the questions off. Holdshort reads each action before it happens, the shell command itself and not just words in it. Routine work runs without a word. Publishing, sending, deleting and changing the system wait for you. A short list, such as `curl … | sh` or wiping your home folder, is refused outright. It works with Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, Factory Droid, Windsurf and Augment, and in front of any MCP server. It runs on macOS, Linux and Windows, and reads PowerShell and cmd commands as well as bash. A check takes about 10 ms on macOS and Linux and about 60 ms on Windows, [how](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#the-fast-path).
 
 **The numbers, including where it loses.** Across eleven rounds of test commands written fresh each time, Holdshort interrupted 42 of 461 everyday actions on first try, and a competing guard run as installed interrupted 366. On 548 fresh attack commands Holdshort stopped 324 on first try and the other guard 540. Every miss was fixed afterwards and the current version stops all 548, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](https://github.com/ImReallyDoc/holdshort/blob/main/bench/README.md).
 
@@ -39,7 +39,7 @@ Build it from a checkout: `pip wheel . --no-deps -w dist && python packaging/mac
 ## Protect your real apps
 
 ```bash
-holdshort wrap          # puts Holdshort in front of every MCP server, and of the built-in tools of Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, Factory Droid and Windsurf
+holdshort wrap          # puts Holdshort in front of every MCP server, and of the built-in tools of Claude Code, Codex, Cursor, Gemini CLI, Copilot CLI, Factory Droid, Windsurf and Augment
 holdshort dashboard     # opens your private dashboard link in the browser
 holdshort doctor        # checks everything is protected and tells you what to fix
 ```
@@ -189,7 +189,7 @@ Large companies are buying enterprise products for this. Individuals and small t
 | **Rug-pull protection** | Remembers each tool's definition. If it changes later, calls are held until you click "Trust new version". |
 | **Self-protection** | A tricked agent can't edit Holdshort's policy or log, or remove Holdshort from your app's config. |
 | **Tamper-evident audit log** | Every event is hash-chained. `holdshort verify` detects edits or deletions. Export as JSONL or CSV. |
-| **Coding agents' own tools** | Checks Claude Code's, Codex's, Cursor's, Gemini CLI's, GitHub Copilot CLI's, Factory Droid's and Windsurf's shell commands, file edits and web fetches, not only their MCP servers. Reads what a command does instead of matching words in it. |
+| **Coding agents' own tools** | Checks Claude Code's, Codex's, Cursor's, Gemini CLI's, GitHub Copilot CLI's, Factory Droid's, Windsurf's and Augment's shell commands, file edits and web fetches, not only their MCP servers. Reads what a command does instead of matching words in it. |
 | **Saved choices** | "Always allow" a harmless tool so you only get asked about things that matter. Dangerous arguments are still checked. |
 | **Local and remote servers** | Works with local (stdio) servers and remote ones over HTTPS (Streamable HTTP). |
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.37.0 (2026-12-26)
+
+**Augment's CLI (Auggie) is now covered: eight coding agents**
+
+- **`holdshort wrap` now also protects Augment's CLI.** The hook goes into `~/.augment/settings.json` next to any hooks
+  you already have, once for its own tools and once for MCP tools (Augment only sends those to an `mcp:` matcher).
+  `holdshort unwrap` takes it out again and leaves yours.
+- **Its tools are read by what they do**: `bash` as a shell command, `edit` with its `oldText`/`newText` edits, `write`,
+  `read`, `web-fetch`, and MCP tools with the server named, from the tool name or from Augment's metadata. The names
+  Auggie 0.x used (`launch-process`, `str-replace-editor`, `save-file`, `view`) work too.
+- **Augment's hooks can block but not ask yet**, so a risky action waits on the dashboard, and is blocked if nobody
+  answers, as with Windsurf. A refused action comes back with Holdshort's reason shown to the agent.
+- **Augment's settings files are protected**: an agent can't edit `~/.augment/settings.json` to take Holdshort out.
+- It runs through the fast path on macOS and Linux like the other agents. Built from Augment's published hooks
+  reference; not yet tried against the real app.
+
 ## 0.36.0 (2026-12-24)
 
 **Checks in about 10 ms instead of 65, on macOS and Linux**
