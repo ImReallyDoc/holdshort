@@ -8,8 +8,9 @@ PY="$(sh "$HERE/holdshort-python")" || {
   echo "Holdshort needs Python 3.11 or newer and didn't find one, so this action was NOT checked. Install Python (macOS: brew install python) and start a new session." >&2
   exit 1
 }
-# -P: never import from the project folder. The plugin's own folder is added by hand instead.
-HOLDSHORT_PLUGIN_ROOT="$ROOT" exec "$PY" -P -c 'import os, sys
+# -I: isolated mode, so a project's own PYTHONPATH/PYTHON* can't point Python at a fake "holdshort".
+# The plugin's own folder is added by hand instead (os.environ is untouched by -I, so HOLDSHORT_PLUGIN_ROOT still reads).
+HOLDSHORT_PLUGIN_ROOT="$ROOT" exec "$PY" -I -c 'import os, sys
 sys.path.insert(0, os.environ["HOLDSHORT_PLUGIN_ROOT"])
 from holdshort.hooks import plugin_main
 sys.exit(plugin_main(sys.argv[1]))' "${1:-claude-code}"
