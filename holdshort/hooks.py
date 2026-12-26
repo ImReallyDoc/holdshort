@@ -2722,7 +2722,7 @@ def _maybe_sync(every: float = 60.0) -> None:
 
 # ---- putting the hook into each app's settings (and taking it out) ----------------------------------
 OLD_HOOK_MARK = "-m belay hook "          # installed before the rename; still runs, and `holdshort wrap` rewrites it
-HOOK_MARK = "-m holdshort hook "       # run with -P: see the note on WRAP_MARK in apps.py
+HOOK_MARK = "-m holdshort hook "       # run with -E -P: see the note on WRAP_MARK in apps.py
 TIMEOUT = 3700      # seconds; longer than the longest approval wait the policy allows
 
 
@@ -2732,8 +2732,12 @@ USE_FAST = True         # `holdshort wrap --plain-hook` turns this off
 def _command(agent: str) -> str:
     """The command an app runs before each action. On macOS and Linux, when this install has the small holdshort-hook
     program (fastpath.py explains it), that program goes in front: it answers from the background checker in a few
-    milliseconds and runs the rest of the command, the plain hook, whenever it can't."""
-    plain = f'"{sys.executable}" -P {HOOK_MARK}{agent}'
+    milliseconds and runs the rest of the command, the plain hook, whenever it can't.
+
+    -E -P: ignore PYTHONPATH and the other PYTHON* variables, and don't prepend the working folder, so a project
+    can't point Python at a counterfeit "holdshort" through its own .env or settings and slip past the check. -E
+    (not full -I) keeps a `pip install --user holdshort` working, since that lives in the user site, not on PYTHONPATH."""
+    plain = f'"{sys.executable}" -E -P {HOOK_MARK}{agent}'
     if USE_FAST:
         from .fastpath import client_path
         client = client_path()
