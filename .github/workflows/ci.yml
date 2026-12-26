@@ -194,6 +194,48 @@ jobs:
         env:
           HOLDSHORT_NEED_CODEX: "1"
         run: python tests/real_codex.py
+  # The same inside the real Gemini CLI.
+  real-gemini-cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install -e ".[dev]"
+          npm install -g @google/gemini-cli
+          gemini --version
+      - name: Run Holdshort's hook inside Gemini CLI
+        env:
+          HOLDSHORT_NEED_GEMINI: "1"
+        run: python tests/real_gemini_cli.py
+  # The same inside the real Qwen Code.
+  real-qwen-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          pip install -e ".[dev]"
+          npm install -g @qwen-code/qwen-code
+          qwen --version
+      - name: Run Holdshort's hook inside Qwen Code
+        env:
+          HOLDSHORT_NEED_QWEN: "1"
+        run: python tests/real_qwen_code.py
   # Holdshort in front of the official MCP servers: every result must match a direct connection.
   real-servers:
     runs-on: ubuntu-latest
