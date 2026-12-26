@@ -143,6 +143,13 @@ def test_the_newer_apps_go_through_the_checker_with_the_same_answer(client, home
                        "cwd": str(h / "proj"), "permission_mode": "default"})
     plain = run(PLAIN + ["qwen"], data, h, env)
     assert b'"deny"' in plain[1] and run([client] + PLAIN + ["qwen"], data, h, env) == plain
+    # Grok Build's terminal app, running its own hook and one it found in Claude Code's file: both refuse by exit code
+    for cmd, code in (("rm -rf ~", 2), ("npm test", 0)):
+        data = json.dumps({"hookEventName": "PreToolUse", "sessionId": "g", "cwd": str(h / "proj"), "workspaceRoot": str(h / "proj"),
+                           "toolName": "Bash", "toolInput": {"command": cmd}})
+        for agent in ("grok", "claude-code"):
+            plain = run(PLAIN + [agent], data, h, env)
+            assert plain[0] == code and plain[1] == b"" and run([client] + PLAIN + [agent], data, h, env) == plain, (agent, cmd)
 
 
 def test_empty_and_broken_input_get_the_same_answer(client, home):

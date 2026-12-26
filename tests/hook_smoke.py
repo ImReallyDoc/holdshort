@@ -98,7 +98,7 @@ def main() -> int:
     print(f"  time per action: median {statistics.median(times):.0f} ms, slowest {max(times):.0f} ms")
 
     out = holdshort("doctor")
-    check("Claude Code: checked by Holdshort" in out.stdout and "Cursor: checked by Holdshort" in out.stdout, "holdshort doctor sees the hooks")
+    check("Claude Code: checked by Holdshort" in out.stdout and "(Cursor): checked by Holdshort" in out.stdout, "holdshort doctor sees the hooks")
     out = holdshort("verify")
     check("intact" in out.stdout, "audit log intact: " + out.stdout.strip())
     out = holdshort("unwrap")

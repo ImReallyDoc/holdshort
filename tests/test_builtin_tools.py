@@ -100,3 +100,36 @@ def test_a_key_file_sent_to_your_own_app_is_still_noticed(env):
     e = env()
     decision, reason = verdict(e.pre("SendUserFile", {"files": [str(e.home / ".ssh" / "id_rsa")]}))
     assert decision == "ask" and "key" in reason
+
+
+# ---- a shell opened with nothing to run, in an app that hides what is typed into it ---------------------------------
+@pytest.mark.parametrize("cmd,opens", [
+    ("bash", ["bash"]), ("sh", ["sh"]), ("python3", ["python3"]), ("python3 -i", ["python3"]), ("node", ["node"]), ("env bash", ["bash"]),
+    ("nohup bash &", ["bash"]), ("cd /tmp && bash", ["bash"]), ("sh -c 'bash'", ["bash"]), ("timeout 60 python3", ["python3"]),
+    ("irb", ["irb"]), ("sqlite3 app.db", ["sqlite3"]), ("pwsh -NoProfile", ["pwsh"]), ("bash -x", ["bash"]),
+    ("python3 script.py", []), ("bash -c 'ls'", []), ("python3 -c 'print(1)'", []), ("node -e '1'", []), ("bash script.sh", []),
+    ("echo 1 | python3", []), ("cat x | bash", []), ("python3 < x.py", []), ("bash <<'EOF'\nls\nEOF", []), ("bash <<< 'ls'", []),
+    ("bash --version", []), ("python3 -V", []), ("sqlite3 app.db 'select 1'", []), ("python3 -m pytest", []), ("pwsh -File x.ps1", []),
+    ("ls | grep bash", []), ("git log --grep bash", []), ("echo bash", []), ("npm test", []),
+])
+def test_a_shell_or_repl_opened_with_nothing_to_run_is_noticed(cmd, opens):
+    from holdshort import shell
+    assert shell.analyze(cmd, ("holdshort",)).interactive == opens
+
+
+def test_codex_is_asked_before_it_opens_a_shell_it_can_type_into_unseen(env):
+    """Codex doesn't run hooks for what it types into a running program (write_stdin). So `bash`, then typing the
+    dangerous command, would get past every check: the moment the shell opens is the last one Holdshort sees."""
+    e = env()
+    for cmd in ("bash", "python3", "env bash", "sqlite3 app.db"):
+        out, card = e.held(lambda cmd=cmd: e.pre("Bash", {"command": cmd}, agent="codex"), "denied")
+        assert verdict(out)[0] == "deny" and "typed" in card["reason"], cmd
+    for cmd in ("python3 script.py", "bash -c 'ls'", "npm test", "echo 1 | wc -c", "bash --version"):
+        assert e.pre("Bash", {"command": cmd}, agent="codex") is None, cmd
+    assert not e.store.pending()
+    # the other apps either show Holdshort what is typed or have no way to type: nothing changes for them
+    for agent in ("claude-code", "qwen"):
+        assert e.pre("Bash", {"command": "bash"}, agent=agent) is None and e.pre("Bash", {"command": "python3"}, agent=agent) is None
+    out = e.send("copilot", {"hook_event_name": "PreToolUse", "session_id": "c", "cwd": str(e.tmp), "tool_name": "bash",
+                             "tool_input": {"command": "python3"}})
+    assert out is None

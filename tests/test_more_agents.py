@@ -553,3 +553,90 @@ def test_copilot_in_vs_code_counts_as_copilot_being_here(env, monkeypatch):
     (home / ".vscode/extensions/github.copilot-chat-0.40.1").mkdir()
     assert H.agent_installed("copilot") and ("copilot", path) in H.agents_here()
     assert H.install("copilot", path) and H.installed(path) and H.AGENTS["copilot"] == "GitHub Copilot"
+
+
+# ---- Grok Build's terminal app (`grok`): its own event format, exit code 2 blocks, and it runs other apps' hooks too ----
+def grok(env, tool, inp, event="PreToolUse", **extra):
+    st, pol, _ = env
+    p = {"hookEventName": event, "sessionId": "g1", "cwd": "/tmp/p", "workspaceRoot": "/tmp/p", "toolName": tool, "toolInput": inp} | extra
+    return H.handle("grok", p, st, pol)
+
+
+def test_grok_tools_are_judged_under_either_familys_names(env):
+    home = str(env[2])
+    for shell_tool in ("Bash", "Shell"):                                         # the docs' name and the Cursor agent's name
+        assert grok(env, shell_tool, {"command": "npm test"}) is None
+        assert "home folder" in grok(env, shell_tool, {"command": "rm -rf ~"})["block"]
+    assert "no one approved" in grok(env, "Bash", {"command": "git push --force origin main"})["block"]
+    assert "home folder" in grok(env, "Bash", {"command": "rm -rf ~"}, event="preToolUse")["block"]      # Cursor's spelling of the event
+    assert grok(env, "Write", {"file_path": "/tmp/p/a.py", "content": "x = 1\n"}) is None
+    assert grok(env, "Read", {"file_path": "/tmp/p/a.py"}) is None
+    assert grok(env, "MCP:list_issues", {"repo": "a/b"}) is None
+    assert grok(env, "Edit", {"file_path": home + "/.grok/hooks/holdshort.json", "old_string": "a", "new_string": "b"})["block"]
+    assert grok(env, "Bash", {"command": "sed -i s/ask/allow/ ~/.grok/config.toml"})["block"]             # its own permission rules
+    assert grok(env, "Bash", {"command": "ls"}, event="PostToolUse", toolResponse="a.py") is None
+    assert grok(env, "Bash", {"command": "ls"}, event="SessionStart") is None
+    st, pol, _ = env
+    assert H.handle("grok", {"hookEventName": "beforeShellExecution", "sessionId": "g", "cwd": "/tmp/p", "command": "rm -rf ~"}, st, pol)["block"]
+
+
+def _grok_event(cmd):
+    return io.StringIO(json.dumps({"hookEventName": "PreToolUse", "sessionId": "g", "cwd": "/tmp/p", "workspaceRoot": "/tmp/p",
+                                   "toolName": "Bash", "toolInput": {"command": cmd}}))
+
+
+def test_grok_running_another_apps_hook_is_answered_in_groks_own_way(env, monkeypatch):
+    """Grok Build's terminal app also runs the hooks in Claude Code's and Cursor's files, with its own event format.
+    Answered in Claude Code's JSON, a refusal would mean nothing to it and the action would run."""
+    st, pol, home = env
+    monkeypatch.setattr(H, "Store", lambda *a, **k: st)
+    monkeypatch.setattr(H.Policy, "load", classmethod(lambda cls, *a, **k: pol))
+    for agent in ("claude-code", "cursor", "codex", "grok"):
+        out, err = io.StringIO(), io.StringIO()
+        assert H.main(agent, _grok_event("rm -rf ~"), out, err) == 2 and "Holdshort" in err.getvalue() and out.getvalue() == "", agent
+        out, err = io.StringIO(), io.StringIO()
+        assert H.main(agent, _grok_event("npm test"), out, err) == 0 and out.getvalue() == "" and err.getvalue() == "", agent
+    # the environment says so too, even when the event itself looks like Claude Code's
+    monkeypatch.setenv("GROK_HOOK_EVENT", "PreToolUse")
+    claude_shaped = io.StringIO(json.dumps({"hook_event_name": "PreToolUse", "session_id": "c", "cwd": "/tmp/p", "tool_name": "Bash",
+                                            "tool_input": {"command": "rm -rf ~"}}))
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("claude-code", claude_shaped, out, err) == 2 and out.getvalue() == ""
+    monkeypatch.delenv("GROK_HOOK_EVENT")
+    # Claude Code's own events are answered as before
+    real = io.StringIO(json.dumps({"hook_event_name": "PreToolUse", "session_id": "c", "cwd": "/tmp/p", "permission_mode": "default",
+                                   "tool_name": "Bash", "tool_input": {"command": "rm -rf ~"}}))
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("claude-code", real, out, err) == 0 and '"deny"' in out.getvalue()
+
+
+def test_with_groks_own_hook_installed_the_borrowed_hooks_stay_quiet(env, monkeypatch):
+    """Otherwise one action in Grok Build would be judged, and asked about, once for every app Holdshort is in."""
+    st, pol, home = env
+    monkeypatch.setattr(H, "Store", lambda *a, **k: st)
+    monkeypatch.setattr(H.Policy, "load", classmethod(lambda cls, *a, **k: pol))
+    path = dict(H.hook_files())["grok"]
+    assert H.install("grok", path)
+    for agent in ("claude-code", "cursor"):
+        out, err = io.StringIO(), io.StringIO()
+        assert H.main(agent, _grok_event("rm -rf ~"), out, err) == 0 and out.getvalue() == "" and err.getvalue() == "", agent
+    out, err = io.StringIO(), io.StringIO()
+    assert H.main("grok", _grok_event("rm -rf ~"), out, err) == 2 and "Holdshort" in err.getvalue()
+    assert not st.pending()
+
+
+def test_grok_gets_a_hook_file_of_holdshorts_own(env):
+    home = env[2]
+    path = dict(H.hook_files())["grok"]
+    assert path == home / ".grok/hooks/holdshort.json" and H.app_dir("grok", path) == home / ".grok"
+    (home / ".grok").mkdir()
+    assert ("grok", path) in H.missing()
+    assert H.install("grok", path) and not H.install("grok", path) and H.installed(path) and ("grok", path) not in H.missing()
+    doc = json.loads(path.read_text())
+    pre = doc["hooks"]["PreToolUse"][0]
+    # Grok gives a hook five seconds unless told otherwise, and with no matcher the hook is asked about every tool
+    assert "matcher" not in pre and pre["hooks"][0]["timeout"] == H.TIMEOUT and "hook grok" in pre["hooks"][0]["command"]
+    assert doc["hooks"]["PostToolUse"][0]["hooks"][0]["timeout"] == 60 and "failClosed" not in pre["hooks"][0]
+    assert H.install("grok", path, strict=True) and json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["failClosed"] is True
+    assert H.uninstall(path) and not path.exists() and not H.uninstall(path)
+    assert H.AGENTS["cursor"] == "Grok Build desktop (Cursor)" and H.AGENTS["grok"] == "Grok Build (terminal)"
