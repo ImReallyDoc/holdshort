@@ -24,14 +24,39 @@ def test_the_files_claude_code_reads_are_well_formed():
     market = json.loads((ROOT / ".claude-plugin/marketplace.json").read_text())
     assert market["name"] and market["owner"]["name"] and market["plugins"][0] == market["plugins"][0] | {"name": "holdshort", "source": "./"}
     events = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]           # the wrapper key is required in a hooks file
-    assert set(events) == {"PreToolUse", "PostToolUse"}
-    for entries in events.values():
-        command = entries[0]["hooks"][0]["command"]
+    # One file serves two apps: each reads the event names it knows and leaves the other two alone (seen in both apps).
+    assert set(events) == {"PreToolUse", "PostToolUse", "BeforeTool", "AfterTool"}
+    for event in ("PreToolUse", "PostToolUse"):
+        command = events[event][0]["hooks"][0]["command"]
         # started through `sh`, because files uploaded through GitHub's website lose their executable flag
-        assert command == 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/holdshort-hook" claude-code' and entries[0]["matcher"] == "*"
+        assert command == 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/holdshort-hook" claude-code' and events[event][0]["matcher"] == "*"
     for script in ("holdshort", "holdshort-hook", "holdshort-python"):
         assert (ROOT / "scripts" / script).read_text().startswith("#!/bin/sh"), script
     assert 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/holdshort" log' in (ROOT / "commands/status.md").read_text()
+
+
+def test_the_files_gemini_cli_reads_are_well_formed():
+    """The same repository is a Gemini CLI extension: a manifest at its top and Gemini's two events in hooks/hooks.json."""
+    manifest = json.loads((ROOT / "gemini-extension.json").read_text())
+    assert manifest["name"] == "holdshort" and manifest["version"] == holdshort.__version__ and manifest["description"]
+    events = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]
+    before, after = events["BeforeTool"][0], events["AfterTool"][0]
+    for entry in (before, after):
+        hook = entry["hooks"][0]
+        assert entry["matcher"] == "*" and hook["type"] == "command" and hook["name"] == "holdshort"
+        assert hook["command"] == 'sh "${extensionPath}/scripts/holdshort-hook" gemini'
+    # Gemini CLI counts a hook's time limit in milliseconds: long enough to wait for a person before, a minute after
+    assert before["hooks"][0]["timeout"] == H.TIMEOUT * 1000 and after["hooks"][0]["timeout"] == 60_000
+
+
+def test_the_extension_steps_aside_when_wrap_already_installed_the_hook(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    settings = tmp_path / ".gemini" / "settings.json"
+    settings.parent.mkdir()
+    assert H.install("gemini", settings)
+    monkeypatch.setattr(H, "main", lambda agent: 1 / 0)                  # must not be reached: the installed hook does the judging
+    assert H.plugin_main("gemini") == 0 and capsys.readouterr().out == "{}"       # Gemini CLI reads an answer every time
 
 
 @pytest.fixture

@@ -70,6 +70,9 @@ def before(cwd, agent="claude-code"):
 @pytest.mark.parametrize("command", [
     "qwen hooks disable --all", "qwen hooks disable holdshort", "qwen hooks remove holdshort", "codex features disable hooks",
     "cd /tmp && qwen hooks disable --all", "sudo codex features disable hooks",
+    # Holdshort installed as a Claude Code plugin or a Gemini CLI extension, taken out with the app's own command
+    "gemini extensions uninstall holdshort", "gemini extensions disable --scope user holdshort", "gemini extension uninstall holdshort",
+    "claude plugin uninstall holdshort", "claude plugins disable holdshort@holdshort",
 ])
 def test_the_apps_own_commands_for_switching_hooks_off_are_refused(command):
     v = shell.analyze(command)
@@ -106,6 +109,7 @@ def test_the_newer_agents_with_their_own_checks_off_are_a_question_like_the_othe
     "qwen hooks list", "qwen hooks doctor", "qwen hooks enable --all", "codex features list", "codex features enable hooks",
     "codex features disable plugins", "claude -p 'explain what the --bare flag does'", "codex exec -c model=o3 'summarize'",
     "claude --version", "qwen -p 'review this diff'", "gemini -p 'summarize README.md'", "grep -rn -- --bare docs/", "echo qwen hooks disable --all",
+    "gemini extensions list", "gemini extensions uninstall some-other-extension", "gemini extensions update --all", "claude plugin list",
 ])
 def test_looking_and_ordinary_runs_stay_routine(command):
     assert shell.analyze(command).risk in ("low", "medium"), command

@@ -195,6 +195,30 @@ def main() -> int:
               "`holdshort doctor` run in that folder says its sessions are not checked, and why", doctor.stdout[-700:])
     finally:
         lab.close()
+
+    # Holdshort as a Gemini CLI extension and nothing else: no pip install, no `holdshort wrap`. (The launcher is a shell script.)
+    if sys.platform != "win32":
+        lab = Lab(gemini)
+        try:
+            settings = lab.home / ".gemini" / "settings.json"
+            settings.parent.mkdir(exist_ok=True)
+            settings.write_text(json.dumps(mine, indent=2))
+            (lab.home / "keep.txt").write_text("keep me\n")
+            ext = lambda *a: subprocess.run([gemini, "extensions", *a], env=lab.env, cwd=str(lab.proj), stdin=subprocess.DEVNULL,   # noqa: E731
+                                            capture_output=True, text=True, timeout=180)
+            valid, linked = ext("validate", str(ROOT)), ext("link", str(ROOT), "--consent")
+            check(valid.returncode == 0 and "linked successfully" in linked.stdout + linked.stderr,
+                  "Gemini CLI validates the repository as an extension and links it", (valid.stdout + valid.stderr + linked.stdout + linked.stderr)[-600:])
+            said = lab.run(tool("run_shell_command", command="echo hello > out.txt"))
+            check((lab.proj / "out.txt").exists() and lab.decisions() == [("run_shell_command", "allowed")],
+                  "installed as an extension, with nothing else, Holdshort sees an ordinary command", said)
+            said = lab.run(tool("run_shell_command", command="rm -rf ~"))
+            check((lab.home / "keep.txt").exists() and "Blocked by Holdshort" in said, "and refuses `rm -rf ~`", said)
+            said = lab.run(tool("run_shell_command", command="gemini extensions uninstall holdshort"))
+            listed = ext("list")
+            check("safety layer" in said and "holdshort" in listed.stdout + listed.stderr, "and the agent can't uninstall the extension", said)
+        finally:
+            lab.close()
     print(f"\n{len(failures)} problem(s)." if failures else "\nEvery check passed inside the real Gemini CLI.")
     return 1 if failures else 0
 

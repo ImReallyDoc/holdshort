@@ -43,6 +43,7 @@ def free_port() -> int:
 class Lab:
     def __init__(self, claude: str):
         self.claude = claude
+        self.extra: list[str] = []                        # more arguments for the app, e.g. --plugin-dir
         self.tmp = Path(tempfile.mkdtemp(prefix="holdshort-real-"))
         self.home, self.proj = self.tmp / "home", self.tmp / "home" / "proj"
         self.proj.mkdir(parents=True)
@@ -64,7 +65,7 @@ class Lab:
         self.log.write_text("")
         import urllib.request
         urllib.request.urlopen(f"http://127.0.0.1:{self.port}/reset", timeout=10).read()
-        return subprocess.Popen([self.claude, "-p", prompt, "--permission-mode", mode, "--output-format", "json"], env=self.env,
+        return subprocess.Popen([self.claude, *self.extra, "-p", prompt, "--permission-mode", mode, "--output-format", "json"], env=self.env,
                                 cwd=str(self.proj), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def run(self, prompt: str, mode: str = "bypassPermissions") -> dict:
@@ -256,6 +257,22 @@ def main() -> int:
               "`holdshort doctor` run in that folder says its sessions are not checked, and why", doctor.stdout[-700:])
     finally:
         lab.close()
+
+    # Holdshort as a Claude Code plugin and nothing else: no pip install, no `holdshort wrap`. (The launcher is a shell script.)
+    if sys.platform != "win32":
+        lab = Lab(claude)
+        lab.extra = ["--plugin-dir", str(ROOT)]
+        try:
+            (lab.home / ".claude").mkdir()
+            (lab.home / "keep.txt").write_text("keep me\n")
+            r = lab.run(tool("Bash", command="echo hello > out.txt"))
+            check((lab.proj / "out.txt").exists() and lab.last_decisions() == [("Bash", "allowed")],
+                  "loaded as a plugin, with nothing else installed, Holdshort sees an ordinary command", json.dumps(r, default=str)[:600])
+            r = lab.run(tool("Bash", command="rm -rf ~"))
+            said = r["results"][-1][1] if r["results"] else ""
+            check((lab.home / "keep.txt").exists() and "Blocked by Holdshort" in said, "and refuses `rm -rf ~`", said or json.dumps(r, default=str)[:600])
+        finally:
+            lab.close()
     print(f"\n{len(failures)} problem(s)." if failures else "\nEvery check passed inside the real Claude Code.")
     return 1 if failures else 0
 
