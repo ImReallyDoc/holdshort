@@ -32,8 +32,9 @@ from .policy import Policy
 from .store import Store, warn
 from ._lite import rx
 
-AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot", "droid": "Factory Droid", "windsurf": "Windsurf",
-          "augment": "Augment (Auggie)", "qwen": "Qwen Code", "kiro": "Kiro CLI", "kimi": "Kimi Code"}
+AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Grok Build desktop (Cursor)", "gemini": "Gemini CLI", "copilot": "GitHub Copilot", "droid": "Factory Droid", "windsurf": "Windsurf",
+          "augment": "Augment (Auggie)", "qwen": "Qwen Code", "kiro": "Kiro CLI", "kimi": "Kimi Code",
+          "grok": "Grok Build (terminal)"}
 SELF = ("holdshort", "belay")     # the old name still runs it, so the old name is protected the same way
 
 SHELL_TOOLS = {"bash", "powershell", "shell", "local_shell", "exec_command", "run_terminal_cmd", "terminal", "exec", "unified_exec",
@@ -67,6 +68,9 @@ QUIET_TOOLS = {"agent", "task", "taskcreate", "taskupdate", "tasklist", "taskget
 # runs with no further question from the app, so it is read the way a command is.
 STDIN_TOOLS = {"write_stdin", "write_bash", "write_powershell", "write-process"}
 _TYPED_KEYS = ("chars", "input", "input_text", "text", "data", "keys")
+# Apps that let the agent type into a running program without showing a hook what was typed. There, opening a shell or
+# a REPL with nothing to run is the last moment Holdshort gets a say, so it is a question and not routine.
+BLIND_TO_TYPING = {"codex"}
 _LISTS_ONLY = {"list", "get", "read", "show", "status", "describe"}
 INTERACTIVE_MODES = {"default", "plan", "acceptEdits", "auto", ""}
 QWEN_INTERACTIVE = {"default", "plan", "auto_edit", "auto", ""}       # Qwen Code's names; "yolo" asks nothing
@@ -399,7 +403,7 @@ _WRITE_OP = rx(r"open\([^\n]{0,160}?,\s*['\"][wa]\+?b?\+?['\"]|\.write_text\(|\.
                r"\bopen\s*\(\s*(?:my\s+)?\$\w+\s*,\s*['\"]>|shutil\.(?:copy|move)|os\.rename|os\.replace|renameSync|copyFileSync")
 _JOINED = rx(shell._HOME + r"((?:\s*(?:[/,+.]|\.\./)\s*['\"][^'\"\n]{1,80}['\"]){1,5})")
 _LITERAL = rx(r"""['"]((?:~|\$HOME|\$\{HOME\}|/etc|/Library|/var/spool|\.git|\.)/?[^'"\n]{1,160})['"]""")
-_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|augment|qwen|kiro|kimi-code|holdshort|belay)(/|$)")
+_APP_HOME = rx(r"(?:^|/)\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|augment|qwen|kiro|kimi-code|grok|holdshort|belay)(/|$)")
 
 
 def _touches(text: str) -> list[str]:
@@ -1203,7 +1207,7 @@ def _temp_programs(v: "shell.Verdict", where: str, cmd: str = "") -> None:
 
 
 _OWN_DIR = rx(r"(?:^|[\s/=:(])\.(?:holdshort|belay)(?:[/\s);&|]|$)")
-_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|augment|qwen|kiro|kimi-code)(?:[/\s);&|]|$)")
+_APP_DIR = rx(r"(?:^|[\s/=:(])\.(claude|codex|cursor|gemini|copilot|factory|codeium|windsurf|augment|qwen|kiro|kimi-code|grok)(?:[/\s);&|]|$)")
 _APP_FILE = rx(r"settings|hooks|mcp\.json|config\.toml", re.I)
 # Session transcripts are what `holdshort learn` reads to find the commands a person always allows, so an agent may not
 # write them (the app writes them itself, not through a tool). Other files there, such as the agent's notes, are fine.
@@ -1409,7 +1413,7 @@ def _reaches_protected(plain: str, read_only: bool) -> str | None:
                 "gemini": "~/.gemini/settings.json", "copilot": "~/.copilot/settings.json", "factory": "~/.factory/settings.json",
                 "codeium": "~/.codeium/windsurf/hooks.json", "windsurf": ".windsurf/hooks.json",
                 "augment": "~/.augment/settings.json", "qwen": "~/.qwen/settings.json", "kiro": "~/.kiro/hooks/holdshort.json",
-                "kimi-code": "~/.kimi-code/config.toml"}[m.group(1)]
+                "kimi-code": "~/.kimi-code/config.toml", "grok": "~/.grok/hooks/holdshort.json"}[m.group(1)]
     return None
 
 
@@ -1486,6 +1490,8 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         _read_scripts(v, where)
         _project_files(cmd, where, v)
         _temp_programs(v, where, cmd)
+        if v.interactive and agent in BLIND_TO_TYPING and typed is None:
+            v.add("high", f"opens {v.interactive[0]} to be typed into, and {AGENTS[agent]} doesn't show Holdshort what is typed there")
         own = _own_hit(cmd, where)
         if own == "own":
             v.add("critical", "changes or removes Holdshort's own program", "destructive")
@@ -2178,6 +2184,55 @@ def _augment(payload: dict, store: Store, policy: Policy) -> dict | None:
     return None
 
 
+_GROK_BEFORE = {"pretooluse", "beforeshellexecution", "beforemcpexecution", "beforereadfile"}
+_GROK_AFTER = {"posttooluse", "aftershellexecution", "aftermcpexecution"}
+
+
+def from_grok(payload) -> bool:
+    """Is Grok Build's terminal app the one running this hook? It also runs the hooks it finds in Claude Code's and
+    Cursor's files, and sends every one of them its own event format, whichever app the hook was written for."""
+    if os.environ.get("GROK_HOOK_EVENT"):
+        return True
+    return isinstance(payload, dict) and "hookEventName" in payload and ("toolName" in payload or "workspaceRoot" in payload)
+
+
+def _grok(payload: dict, store: Store, policy: Policy) -> dict | None:
+    """Grok Build's terminal app (the `grok` command; it runs the agent that was Cursor's). A hook can refuse an action
+    (exit code 2, the reason on stderr) but not ask, so Holdshort asks. Nothing a hook prints after a tool has run is
+    read, so what comes back is recorded but can't be withheld."""
+    event = str(payload.get("hookEventName") or payload.get("hook_event_name") or os.environ.get("GROK_HOOK_EVENT") or "").lower()
+    if event not in _GROK_BEFORE | _GROK_AFTER:
+        return None
+    name = str(payload.get("toolName") or payload.get("tool_name") or "")
+    inp = payload.get("toolInput", payload.get("tool_input"))
+    if isinstance(inp, str):
+        try:
+            inp = json.loads(inp)
+        except ValueError:
+            inp = {"input": inp}
+    if not name and isinstance(payload.get("command"), str):          # a shell event in Cursor's shape
+        name, inp = "Bash", {"command": payload["command"]}
+    session = str(payload.get("sessionId") or payload.get("session_id") or os.environ.get("GROK_SESSION_ID") or "")
+    cwd = str(payload.get("cwd") or payload.get("workspaceRoot") or os.environ.get("GROK_WORKSPACE_ROOT") or "")
+    if name.startswith("MCP:"):
+        server = payload.get("mcpServerName") or payload.get("mcp_server_name") or "mcp"
+        action = describe("grok", name[4:], inp, cwd, str(server))
+    else:
+        action = describe("grok", name, inp, cwd, None, habits_for(store, policy))
+    if action is None:
+        return None
+    if event in _GROK_BEFORE:
+        outcome, text = decide("grok", action, session, False, False, store, policy)
+        return {"block": text} if outcome == "deny" else None
+    if _made_by_agent(name):
+        _wrote(action, store)
+        return None
+    response = next((payload[k] for k in ("toolResponse", "tool_response", "toolOutput", "tool_output", "toolResult", "output")
+                     if payload.get(k) is not None), None)
+    after("grok", action, response, session, store, policy)
+    return None
+
+
 # An app that stops a hook after a fixed time and then runs the action anyway: Holdshort has to answer before that.
 HOOK_LIMIT = {"kimi": 600}          # seconds; the longest timeout Kimi Code accepts
 
@@ -2353,12 +2408,17 @@ def handle(agent: str, payload: dict, store: Store | None = None, policy: Policy
         return _kimi(payload, store, policy)
     if agent == "kiro":
         return _kiro(payload, store, policy)
+    if agent == "grok":
+        return _grok(payload, store, policy)
     return _claude_like(agent, payload, store, policy)
 
 
 def blocks(agent: str, payload) -> bool:
     """Is this an event where a wrong answer lets an action through (so errors must fail closed)?"""
     event = str(payload.get("hook_event_name") or "") if isinstance(payload, dict) else ""
+    if agent == "grok":
+        event = str(payload.get("hookEventName") or event or os.environ.get("GROK_HOOK_EVENT") or "") if isinstance(payload, dict) else ""
+        return event.lower() in _GROK_BEFORE | {""}
     if agent == "windsurf":
         return not isinstance(payload, dict) or not str(payload.get("agent_action_name") or "").startswith("post_")
     if agent == "copilot" and not event and isinstance(payload, dict) and ("toolResult" in payload or "tool_result" in payload):
@@ -2366,7 +2426,7 @@ def blocks(agent: str, payload) -> bool:
     return event in ("PreToolUse", "", "beforeShellExecution", "beforeMCPExecution", "beforeReadFile", "preToolUse", "BeforeTool")
 
 
-EXIT_CODE_AGENTS = ("windsurf", "augment", "kimi", "kiro")
+EXIT_CODE_AGENTS = ("windsurf", "augment", "kimi", "kiro", "grok")
 CHECK_BUDGET = 20       # seconds of this program's own work on one request; an ordinary one takes a tenth of a second
 
 
@@ -2498,6 +2558,12 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
         _arm()
         payload = _whole_text(json.loads(raw))
         _project_env(payload)
+        if agent != "grok" and from_grok(payload):
+            # Grok Build's terminal app found this hook in Claude Code's or Cursor's file. If Holdshort's own hook for
+            # Grok is installed, that one is judging this same action; otherwise this one does, in Grok's format.
+            if installed(dict(hook_files())["grok"]):
+                return 0
+            agent = "grok"
         answer = handle(agent, payload)
         if answer is None and agent == "gemini":
             answer = {}                     # Gemini CLI reads its answer as JSON every time; {} says "nothing to add"
@@ -2609,19 +2675,20 @@ def hook_files() -> list[tuple[str, Path]]:
             ("qwen", home / ".qwen/settings.json"),
             # Kiro reads every file in its hooks folder, so Holdshort keeps one of its own there
             ("kiro", home / ".kiro/hooks/holdshort.json"),
-            ("kimi", home / ".kimi-code/config.toml")]
+            ("kimi", home / ".kimi-code/config.toml"),
+            ("grok", home / ".grok/hooks/holdshort.json")]
 
 
 def app_dir(agent: str, path: Path) -> Path:
     """The folder that is there once the app has been opened on this computer."""
-    return path.parent.parent if agent == "kiro" else path.parent
+    return path.parent.parent if agent in ("kiro", "grok") else path.parent
 
 
 # The program each app installs. Its settings folder only appears the first time the app is opened, so an app that is
 # installed but not yet opened would otherwise be skipped: then its first session runs with nothing checking it.
 AGENT_PROGRAMS = {"claude-code": ("claude",), "codex": ("codex",), "cursor": ("cursor-agent",), "gemini": ("gemini",),
                   "copilot": ("copilot",), "droid": ("droid",), "augment": ("auggie",), "qwen": ("qwen",),
-                  "kiro": ("kiro-cli",), "kimi": ("kimi",)}
+                  "kiro": ("kiro-cli",), "kimi": ("kimi",), "grok": ("grok",)}
 
 
 def _program_dirs() -> list[str]:
@@ -2841,6 +2908,15 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
             kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
             h = {"type": "command", "command": _command(agent), "timeout": (TIMEOUT if blocking else 60) * 1000}
             hooks[event] = [{"matcher": ".*", "hooks": [h]}, {"matcher": "mcp:.*", "hooks": [dict(h)]}] + kept
+    elif agent == "grok":
+        # Grok Build's terminal app: Claude Code's shape in a file of Holdshort's own. Left to itself Grok gives a hook
+        # five seconds before a tool runs, which is not long enough to wait for a person.
+        for event, blocking in (("PreToolUse", True), ("PostToolUse", False)):
+            kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
+            h = {"type": "command", "command": _command(agent), "timeout": TIMEOUT if blocking else 60}
+            if blocking and strict:
+                h["failClosed"] = True
+            hooks[event] = [{"hooks": [h]}] + kept
     elif agent == "qwen":
         # Qwen Code: Claude Code's shape. It reads a timeout of 1000 or more as milliseconds and a smaller one as seconds.
         for event, blocking in (("PreToolUse", True), ("PostToolUse", False)):
@@ -2918,7 +2994,10 @@ def uninstall(path: Path) -> bool:
     if changed:
         if not hooks and hooks is not data:        # (Droid's hooks.json is the hooks themselves: it is left as {})
             del data["hooks"]
-        _save(path, data)
+        if not data and path.name == "holdshort.json":
+            path.unlink()                              # the file was Holdshort's own and has nothing else in it
+        else:
+            _save(path, data)
     return changed
 
 

@@ -47,6 +47,7 @@ class Verdict:
     unknown: list = field(default_factory=list)         # programs Holdshort has no rule for ("frobnicate"), for strict mode
     touches: list = field(default_factory=list)         # files a script it runs writes to, where the file name matters ("~/.zshrc")
     versions: list = field(default_factory=list)        # each file or project step it runs, with a fingerprint of its contents
+    interactive: list = field(default_factory=list)     # shells and REPLs it opens with nothing to run: they wait for typed input
 
     def add(self, risk: str, reason: str | None = None, *kinds: str) -> None:
         if ORDER[risk] > ORDER[self.risk]:
@@ -257,6 +258,9 @@ _EXTRA_CA = rx(r"(?:^|[\s;&|(])(?:export\s+|\$env:)?(NODE_EXTRA_CA_CERTS|SSL_CER
 
 _HERESTRING = rx(r"<<<\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[^\s;&|]+)")
 _INTERP = {i.lower() for i in INTERPRETERS}
+_INLINE_CODE = {"-c", "-e", "--eval", "-p", "--print", "-r", "-Command", "-command", "-EncodedCommand", "-enc", "-File", "-file"}
+_REPLS = {"irb", "pry", "ipython", "ipython3", "bpython", "ptpython", "ghci", "iex", "erl", "jshell", "csi", "fsi", "sbcl", "clisp",
+          "racket", "guile", "ocaml", "utop", "r", "bc", "gdb", "lldb", "ftp", "sftp", "telnet"}
 
 
 def _fed(toks: list[str], body: str, v: Verdict, self_names: tuple[str, ...], depth: int) -> None:
@@ -391,7 +395,14 @@ def analyze(command: str, self_names: tuple[str, ...] = ("holdshort",), _depth: 
         if not piped and len(stages) > 1:
             _pipeline(stages, v, self_names, _depth)
         stages = stages + [part] if piped else [part]
+        opened = len(v.interactive)
         _simple(part, v, self_names, _depth)
+        if piped:
+            del v.interactive[opened:]      # it runs what the command before it prints, not what someone types
+    for fed in [prefix for prefix, _ in docs] + [text[:m.start()] for m in _HERESTRING.finditer(text)]:
+        toks = _unwrap(_tokens(_flatten((_split(fed) or [""])[-1])))[0]       # ... and neither does one handed its text right here
+        if toks and _name(toks[0]).lower() in v.interactive:
+            v.interactive.remove(_name(toks[0]).lower())
     if len(stages) > 1:
         _pipeline(stages, v, self_names, _depth)
     if _depth == 0 and v.downloaded and v.scripts:
@@ -568,6 +579,7 @@ def _merge(into: Verdict, other: Verdict) -> None:
     into.packages |= other.packages
     into.cloned += [c for c in other.cloned if c not in into.cloned]
     into.unknown += [u for u in other.unknown if u not in into.unknown]
+    into.interactive += [p for p in other.interactive if p not in into.interactive]
     into.destinations |= other.destinations
     into.paths += [p for p in other.paths if p not in into.paths]
 
@@ -1094,6 +1106,11 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     low = prog.lower()
     args = [t for t in rest if not t.startswith("-")]
     v.head = _head(low, args)
+    # A shell or REPL started with nothing to run sits waiting for someone to type into it.
+    if "<" not in part and rest[:1] not in (["--version"], ["-V"], ["-v"], ["--help"], ["-h"], ["-version"]) and (
+            (low in _INTERP and not args and not _INLINE_CODE & set(rest)) or (low in _REPLS and not args)
+            or (low in ("sqlite3", "duckdb") and len(args) <= 1)) and low not in v.interactive:
+        v.interactive.append(low)
     if _BROWSER_STORE.search(part):
         v.add("high", "touches a browser's saved logins or cookies")
     if "/" in toks[0] or toks[0].startswith("~"):
