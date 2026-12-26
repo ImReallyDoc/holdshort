@@ -53,6 +53,12 @@ def put(folder, agent):
     return path, setting
 
 
+def shown(path):
+    """The way a path under the home folder is written in a message: ~ for the home folder, the system's own slashes."""
+    from pathlib import Path
+    return str(path).replace(str(Path.home()), "~", 1)
+
+
 def before(cwd, agent="claude-code"):
     if agent == "gemini":
         return {"hook_event_name": "BeforeTool", "session_id": "s1", "cwd": str(cwd), "tool_name": "run_shell_command", "tool_input": {"command": "ls"}}
@@ -117,7 +123,8 @@ def test_a_project_file_that_switches_hooks_off_is_found_from_anywhere_in_the_re
     path, setting = put(repo, agent)
     assert H.project_off(repo / "src") == [(agent, path, setting)]
     assert H.project_off(home / "work") == []                       # the folder above the repository is not this project
-    assert H.AGENTS[agent] in H.off_words(agent, path, setting) and "~/work/repo/" in H.off_words(agent, path, setting)
+    assert H.AGENTS[agent] in H.off_words(agent, path, setting) and shown(path) in H.off_words(agent, path, setting)
+    assert shown(path).startswith("~") and "repo" in shown(path)
 
 
 def test_each_apps_own_settings_are_read_for_its_switch(env):
@@ -185,7 +192,7 @@ def test_the_hook_tells_the_person_once_when_the_folder_would_silence_it(env):
     assert H.handle("claude-code", before(repo / "src"), st, pol) is None
     path, _ = put(repo, "codex")
     out = H.handle("claude-code", before(repo / "src"), st, pol)
-    assert set(out) == {"systemMessage"} and "~/work/repo/.codex/config.toml switches every hook off in Codex" in out["systemMessage"]
+    assert set(out) == {"systemMessage"} and f"{shown(path)} switches every hook off in Codex" in out["systemMessage"]
     alarms = [e for e in st.events(20) if e["kind"] == "tamper"]
     assert len(alarms) == 1 and "is checked until that setting is removed" in json.dumps(alarms[0])
     assert H.handle("claude-code", before(repo / "src"), st, pol) is None                       # said once
@@ -221,7 +228,7 @@ def test_once_a_minute_the_hook_checks_the_other_apps_settings_too(env):
     home, repo, st, pol = env
     (home / ".codex/config.toml").write_text("[features]\nhooks = false\n")
     out = H.handle("claude-code", before(repo), st, pol)                    # the first action of the minute looks around
-    assert "~/.codex/config.toml switches every hook off in Codex" in out["systemMessage"]
+    assert f"{shown(home / '.codex' / 'config.toml')} switches every hook off in Codex" in out["systemMessage"]
     assert str(repo) in (st._get("worked_in") or {})
     (home / ".gemini/settings.json").write_text(json.dumps(json.loads((home / ".gemini/settings.json").read_text()) | {"hooksConfig": {"enabled": False}}))
     assert H.handle("claude-code", before(repo), st, pol) is None           # within the same minute: only this folder is looked at
