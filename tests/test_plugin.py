@@ -32,6 +32,9 @@ def test_the_files_claude_code_reads_are_well_formed():
         assert command == 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/holdshort-hook" claude-code' and events[event][0]["matcher"] == "*"
     for script in ("holdshort", "holdshort-hook", "holdshort-python"):
         assert (ROOT / "scripts" / script).read_text().startswith("#!/bin/sh"), script
+    # The launchers run Python isolated (-I), so a project's own PYTHONPATH/PYTHON* can't swap in a fake "holdshort".
+    for script in ("holdshort", "holdshort-hook"):
+        assert ' -I -c ' in (ROOT / "scripts" / script).read_text(), script
     assert 'sh "${CLAUDE_PLUGIN_ROOT}/scripts/holdshort" log' in (ROOT / "commands/status.md").read_text()
 
 

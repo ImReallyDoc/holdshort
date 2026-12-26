@@ -334,7 +334,7 @@ def test_wrap_puts_holdshort_hook_in_front_of_the_plain_command(tmp_path, monkey
     settings.write_text("{}")
     hooks.install("claude-code", settings)
     cmd = json.loads(settings.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert cmd == f'"{fake}" "{sys.executable}" -P -m holdshort hook claude-code'
+    assert cmd == f'"{fake}" "{sys.executable}" -E -P -m holdshort hook claude-code'
     assert hooks.installed(settings) and hooks.hook_python(settings) == sys.executable
     assert hooks.hook_client(settings) == str(fake)
     hooks.install("claude-code", settings)                      # wrapping again replaces ours, never adds a second
@@ -349,7 +349,7 @@ def test_plain_hook_leaves_it_out(tmp_path, monkeypatch):
     settings.write_text("{}")
     hooks.install("claude-code", settings)
     cmd = json.loads(settings.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
-    assert cmd == f'"{sys.executable}" -P -m holdshort hook claude-code' and hooks.hook_client(settings) is None
+    assert cmd == f'"{sys.executable}" -E -P -m holdshort hook claude-code' and hooks.hook_client(settings) is None
 
 
 def test_without_the_program_the_plain_command_is_written(tmp_path, monkeypatch):

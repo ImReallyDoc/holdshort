@@ -113,11 +113,11 @@ def test_hooks_are_installed_and_removed_without_touching_other_settings(env):
     data = json.loads(g.read_text())
     ours = data["hooks"]["BeforeTool"][0]["hooks"][0]
     assert data["theme"] == "dark" and len(data["hooks"]["BeforeTool"]) == 2 and data["hooks"]["BeforeTool"][1]["hooks"][0]["command"] == "mine.sh"
-    assert ours["type"] == "command" and " -P -m holdshort hook gemini" in ours["command"] and ours["timeout"] == H.TIMEOUT * 1000
+    assert ours["type"] == "command" and " -E -P -m holdshort hook gemini" in ours["command"] and ours["timeout"] == H.TIMEOUT * 1000
     assert data["hooks"]["AfterTool"][0]["hooks"][0]["timeout"] == 60_000
     assert H.install("copilot", c) and H.installed(c)
     hooks = json.loads(c.read_text())["hooks"]
-    assert hooks["PreToolUse"][0]["bash"].endswith("-P -m holdshort hook copilot") and hooks["PreToolUse"][0]["powershell"].startswith("& \"")
+    assert hooks["PreToolUse"][0]["bash"].endswith("-E -P -m holdshort hook copilot") and hooks["PreToolUse"][0]["powershell"].startswith("& \"")
     assert hooks["PreToolUse"][0]["timeoutSec"] == H.TIMEOUT and H.hook_python(c)
     assert H.uninstall(g) and not H.installed(g) and json.loads(g.read_text())["hooks"]["BeforeTool"][0]["hooks"][0]["command"] == "mine.sh"
     assert H.uninstall(c) and "hooks" not in json.loads(c.read_text())
