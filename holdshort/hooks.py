@@ -2688,10 +2688,13 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
 
 
 def plugin_main(agent: str) -> int:
-    """Entry point for the Claude Code plugin (scripts/holdshort-hook). If `holdshort wrap` already put Holdshort's hook in this
-    app's settings, that one does the judging: two checks would mean every question asked twice."""
+    """Entry point for the Claude Code plugin and the Gemini CLI extension (scripts/holdshort-hook). If `holdshort wrap`
+    already put Holdshort's hook in this app's settings, that one does the judging: two checks would mean every question
+    asked twice."""
     path = dict(hook_files()).get(agent)
     if path is not None and installed(path):
+        if agent == "gemini":
+            sys.stdout.write("{}")      # Gemini CLI reads an answer every time; {} says "nothing to add"
         return 0
     return main(agent)
 

@@ -127,6 +127,7 @@ PROTECTED_MARKERS = [
     "/.config/zed/settings.json", "/.continue/config", "/etc/holdshort/",
     "/.codex/hooks.json", "/.codex/config.toml", "/.cursor/hooks.json", "/etc/codex/", "/etc/cursor/",
     "/.gemini/settings.json", "/.copilot/settings.json", "/.copilot/hooks/", "/etc/gemini-cli/", "/etc/github-copilot/",
+    "/.gemini/extensions/holdshort", "/.gemini/extensions/extension-enablement.json",     # Holdshort installed as a Gemini CLI extension
     "/.factory/settings.json", "/.factory/settings.local.json", "/.factory/hooks.json",
     "/.codeium/windsurf/hooks.json", "/.codeium/hooks.json", "/.windsurf/hooks.json", "/etc/windsurf/",
     "/.augment/settings.json", "/.augment/settings.local.json", "/etc/augment/", "/programdata/augment/",

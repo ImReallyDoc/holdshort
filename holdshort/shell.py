@@ -1307,7 +1307,8 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
     if low in AI_APPS | OTHER_AI or (low in ("npx", "bunx", "uvx", "pipx") and re.search(r"claude-code|@openai/codex|gemini-cli|aider|open-interpreter", part)):
         if v.ai_home:
             v.add("critical", f"starts an AI agent with {v.ai_home} pointed somewhere else, where the safety layer is not installed", "destructive")
-        elif low in AI_APPS and args[:1] == ["plugin"] and args[1:2] and args[1] in ("uninstall", "remove", "disable", "rm") \
+        elif low in AI_APPS and args[:1] and args[0] in ("plugin", "plugins", "extension", "extensions") and args[1:2] \
+                and args[1] in ("uninstall", "remove", "disable", "rm") \
                 and any(n in args[2:] or any(a.startswith(n + "@") for a in args[2:]) for n in self_names):
             v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
         elif low in AI_APPS and (args[:2] in (["hooks", "disable"], ["hooks", "remove"], ["hooks", "rm"], ["hooks", "uninstall"])
