@@ -64,6 +64,12 @@ QUIET_TOOLS = {"agent", "task", "taskcreate", "taskupdate", "tasklist", "taskget
                # Kimi Code's and Kiro's own bookkeeping
                "todolist", "todo_list", "agentswarm", "notifyuser", "introspect", "thinking", "tool_search", "tool_load",
                "disclose_context", "job_list", "invoke_sub_agent"}
+# Qwen Code's own bookkeeping, under names that would be misread anywhere else ("cron_delete" on an MCP server deletes
+# someone's scheduled job; in Qwen Code it cancels a reminder the agent set for itself).
+_QWEN_OWN = {"cron_delete": "cancels a reminder the agent set for itself", "cron_list": "lists the reminders the agent set for itself",
+             "send_message": "sends a note to another agent session on this computer", "list_agents": "lists the agent's own helpers"}
+# The apps Holdshort's hook is run inside on every change (tests/real_*.py); the others are built from their documentation.
+RUN_INSIDE = {"claude-code", "codex", "gemini", "qwen"}
 # Tools that type into a program that is already running (an interactive shell, a REPL, a prompt). What is typed there
 # runs with no further question from the app, so it is read the way a command is.
 STDIN_TOOLS = {"write_stdin", "write_bash", "write_powershell", "write-process"}
@@ -87,8 +93,14 @@ class Action:
 
 
 # ---- turning an app's tool call into an Action -------------------------------------------------
+_DRIVE_RELATIVE = rx(r"^[A-Za-z]:(?![\\/])")
+
+
 def _abs(path, cwd: str) -> str:
-    p = Path(str(path))
+    text = str(path)
+    if _DRIVE_RELATIVE.match(text) and (os.name == "nt" or re.match(r"^[A-Za-z]:[\\/]", cwd or "")):
+        text = text[2:] or "."        # Windows: "C:name" is a name inside the current folder, written with its drive in front
+    p = Path(text)
     try:
         p = p.expanduser()
     except RuntimeError:              # "~nobody/x": no such user, so it is just a name
@@ -1424,6 +1436,10 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
     low = name.lower()
     inp = tool_input if isinstance(tool_input, dict) else {"input": tool_input}
 
+    if agent == "qwen" and low == "tool_call" and isinstance(inp.get("name"), str) and isinstance(inp.get("arguments"), dict):
+        # Qwen Code's wrapper for a tool it loaded later. Qwen runs hooks for the tool inside it under that tool's own
+        # name; if the wrapper itself ever arrives, it is judged as the tool it carries.
+        return describe(agent, inp["name"], inp["arguments"], cwd, mcp_server, habits)
     if low.startswith("mcp__") or mcp_server:
         if mcp_server:
             server, tool = str(mcp_server), name.split("__", 2)[-1] if low.startswith("mcp__") else name
@@ -1436,6 +1452,8 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
 
     if low in QUIET_TOOLS:
         return None
+    if agent == "qwen" and low in _QWEN_OWN:
+        return Action(agent, name, dict(inp), _info("low", _QWEN_OWN[low], (), True))
     typed = None
     if low in STDIN_TOOLS:
         text = next((inp[k] for k in _TYPED_KEYS if isinstance(inp.get(k), str) and inp[k].strip()), "")
@@ -1974,7 +1992,7 @@ def _claude_like(agent: str, payload: dict, store: Store, policy: Policy) -> dic
         # Claude Code and Qwen Code can put the question to the person themselves; in the modes where they never ask
         # (bypassPermissions, yolo) Holdshort asks instead.
         asks = mode in (QWEN_INTERACTIVE if agent == "qwen" else INTERACTIVE_MODES)
-        outcome, text = decide(agent, action, session, asks, agent in ("claude-code", "qwen"), store, policy)
+        outcome, text = decide(agent, action, session, asks, agent in ("claude-code", "qwen"), store, _within(agent, policy))
         if outcome == "pass" and agent == "claude-code" and mode in AUTOPILOT_MODES and autopilot_on(store, policy) \
                 and _can_answer(action, cwd, f"{agent}:{session[:12]}" if session else agent, store):
             # Holdshort read this action and found nothing to ask about, so the app needn't ask either.
@@ -2234,7 +2252,9 @@ def _grok(payload: dict, store: Store, policy: Policy) -> dict | None:
 
 
 # An app that stops a hook after a fixed time and then runs the action anyway: Holdshort has to answer before that.
-HOOK_LIMIT = {"kimi": 600}          # seconds; the longest timeout Kimi Code accepts
+# Kimi Code accepts no timeout longer than 600 seconds. Qwen Code reads a timeout of 1000 or more as milliseconds (its
+# older meaning, which `qwen hooks doctor` warns about), so 999 is the longest that is plainly seconds.
+HOOK_LIMIT = {"kimi": 600, "qwen": 999}
 
 
 def _within(agent: str, policy: Policy) -> Policy:
@@ -2394,23 +2414,78 @@ def handle(agent: str, payload: dict, store: Store | None = None, policy: Policy
     if policy is None:
         from .store import default_home
         policy = Policy.load(default_home() / "policy.toml")
-    if agent == "cursor":
-        return _cursor(payload, store, policy)
-    if agent == "gemini":
-        return _gemini(payload, store, policy)
-    if agent == "copilot":
-        return _copilot(payload, store, policy)
-    if agent == "windsurf":
-        return _windsurf(payload, store, policy)
-    if agent == "augment":
-        return _augment(payload, store, policy)
-    if agent == "kimi":
-        return _kimi(payload, store, policy)
-    if agent == "kiro":
-        return _kiro(payload, store, policy)
-    if agent == "grok":
-        return _grok(payload, store, policy)
-    return _claude_like(agent, payload, store, policy)
+    adapter = {"cursor": _cursor, "gemini": _gemini, "copilot": _copilot, "windsurf": _windsurf, "augment": _augment,
+               "kimi": _kimi, "kiro": _kiro, "grok": _grok}.get(agent)
+    answer = adapter(payload, store, policy) if adapter else _claude_like(agent, payload, store, policy)
+    if blocks(agent, payload):                  # once per action, on the way in
+        try:
+            said = _look_around(payload, store, policy)
+        except Exception as e:                  # this part only warns; it must never be why an action is stopped
+            warn(f"couldn't look for hook off switches: {e!r}")
+            said = ""
+        if said and agent == "claude-code" and (answer is None or "systemMessage" not in answer):
+            answer = (answer or {}) | {"systemMessage": said}       # Claude Code shows this line to the person
+    return answer
+
+
+def _cwd_of(payload: dict) -> str:
+    info = payload.get("tool_info") if isinstance(payload.get("tool_info"), dict) else {}
+    roots = payload.get("workspace_roots") if isinstance(payload.get("workspace_roots"), list) else []
+    cwd = str(payload.get("cwd") or payload.get("workspaceRoot") or info.get("cwd") or (roots[0] if roots else "") or "")
+    return cwd if cwd and os.path.isabs(cwd) else ""
+
+
+def _off_alert(found: list, store: Store, policy: Policy) -> str:
+    """Record and announce the off switches that have not been announced yet: once per file, and again if the file changes.
+    Returns the sentence to show the person ("" when there is nothing new)."""
+    seen = store._get("off_seen") or {}
+    fresh = []
+    for agent, path, setting in found:
+        try:
+            st = Path(path).stat()
+        except OSError:
+            continue
+        mark = f"{st.st_mtime_ns}:{st.st_size}:{setting}"
+        if seen.get(str(path)) != mark:
+            seen[str(path)] = mark
+            fresh.append(off_words(agent, Path(path), setting))
+    if not fresh:
+        return ""
+    store._set("off_seen", dict(list(seen.items())[-200:]))
+    after = "Nothing that app does there is checked until that setting is removed."
+    store.log("holdshort", "tamper", None, "detected", "high", {"reasons": [f"{w}. {after}" for w in fresh]})
+    from .notify import Notifier
+    Notifier(policy.notify).flagged("Holdshort", "protection", fresh)
+    return "Holdshort: " + "; ".join(fresh) + ". " + after
+
+
+def _look_around(payload: dict, store: Store, policy: Policy) -> str:
+    """An app that has been told not to run hooks never calls this program, so a hook that IS running looks for the
+    settings that would silence it somewhere else: in the folder it is working in, on every action (a handful of file
+    lookups), and once a minute in the other apps' settings and the folders worked in lately."""
+    cwd = _cwd_of(payload)
+    said = ""
+    if cwd:
+        found = project_off(cwd)
+        if found:
+            files = dict(hook_files())
+            said = _off_alert([f for f in found if installed(files[f[0]])], store, policy)
+    from .store import default_home
+    stamp = default_home() / "patrol"
+    try:
+        due = time.time() - stamp.stat().st_mtime > 60
+    except OSError:
+        due = True
+    if due:
+        stamp.write_text(str(int(time.time())))
+        if cwd:
+            worked = store._get("worked_in") or {}
+            worked.pop(cwd, None)
+            worked[cwd] = int(time.time())
+            store._set("worked_in", dict(list(worked.items())[-40:]))
+        from .anchors import switched_off
+        said = _off_alert([(a, Path(p), s) for a, p, s in switched_off(store)], store, policy) or said
+    return said
 
 
 def blocks(agent: str, payload) -> bool:
@@ -2889,7 +2964,8 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
             kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
             ours = {"matcher": "*", "hooks": [{"name": "holdshort", "type": "command", "command": _command(agent),
                                                "timeout": (TIMEOUT if blocking else 60) * 1000,
-                                               "description": "Holdshort checks this action before it runs"}]}
+                                               "description": "Holdshort checks this action before it runs" if blocking
+                                               else "Holdshort reads what this action returned"}]}
             hooks[event] = [ours] + kept
     elif agent == "copilot":
         # GitHub Copilot CLI: the event names in capitals ask for the same input fields the other apps send.
@@ -2918,10 +2994,10 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
                 h["failClosed"] = True
             hooks[event] = [{"hooks": [h]}] + kept
     elif agent == "qwen":
-        # Qwen Code: Claude Code's shape. It reads a timeout of 1000 or more as milliseconds and a smaller one as seconds.
+        # Qwen Code: Claude Code's shape, with the timeout in seconds (see HOOK_LIMIT).
         for event, blocking in (("PreToolUse", True), ("PostToolUse", False)):
             kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
-            h = {"type": "command", "command": _command(agent), "name": "holdshort", "timeout": TIMEOUT * 1000 if blocking else 60}
+            h = {"type": "command", "command": _command(agent), "name": "holdshort", "timeout": HOOK_LIMIT[agent] if blocking else 60}
             if blocking and strict:
                 h["onFailure"] = "block"
             hooks[event] = [{"matcher": "*", "hooks": [h]}] + kept
@@ -3006,6 +3082,130 @@ def installed(path: Path) -> bool:
         return any(_is_ours(e) for e in _hook_entries(path))
     except (OSError, ValueError, AttributeError):
         return False
+
+
+# ---- the apps' own off switches for hooks -------------------------------------------------------------------------------
+# Four of the apps have a setting that stops hooks from running, and each reads it from the project folder as well as
+# from the person's own settings. A repository can carry that file, and a hook that is never run cannot object to
+# anything. Every switch below was seen to work in the real app (Claude Code 2.1, Codex 0.180, Gemini CLI 0.74,
+# Qwen Code 0.32) except Claude Code's allowManagedHooksOnly, which is from its documentation.
+OFF_FILES = {"claude-code": (".claude/settings.json", ".claude/settings.local.json"), "codex": (".codex/config.toml",),
+             "gemini": (".gemini/settings.json",), "qwen": (".qwen/settings.json",)}
+CLAUDE_MANAGED = ("/Library/Application Support/ClaudeCode/managed-settings.json", "/etc/claude-code/managed-settings.json",
+                  "C:/Program Files/ClaudeCode/managed-settings.json")
+
+
+def _own_commands(path: Path) -> list[str]:
+    """The command of each of Holdshort's own hook entries in an app's settings file."""
+    found = []
+
+    def walk(v):
+        if isinstance(v, dict):
+            if isinstance(v.get("command"), str) and (HOOK_MARK in v["command"] or OLD_HOOK_MARK in v["command"]):
+                found.append(v["command"])
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+    try:
+        walk(_hook_entries(path))
+    except (OSError, ValueError, AttributeError):
+        pass
+    return found
+
+
+def _read_small(path: Path):
+    """A settings file that may have been written by anyone: read only if it is a file of ordinary size, {} otherwise."""
+    try:
+        if not path.is_file() or path.stat().st_size > 1_000_000:
+            return {}
+        doc = _settings(path)
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return {}
+    return doc if isinstance(doc, dict) else {}
+
+
+def off_setting(agent: str, doc: dict, commands=()) -> str:
+    """The setting in one of an app's settings files that stops Holdshort's hook from running there ("" when none does)."""
+    if agent in ("claude-code", "qwen") and doc.get("disableAllHooks") is True:
+        return "disableAllHooks"
+    if agent == "qwen":
+        # `qwen hooks disable <one hook>` lists it by a key that ends in a digest of the hook's command
+        import hashlib
+        off = doc["hooks"].get("disabled") if isinstance(doc.get("hooks"), dict) else None
+        ends = {hashlib.sha256(json.dumps({"type": "command", "command": c}, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()[:16]
+                for c in commands}
+        if isinstance(off, list) and any(isinstance(k, str) and k.rsplit(":", 1)[-1] in ends for k in off):
+            return "hooks.disabled"
+    if agent == "gemini":
+        cfg = doc.get("hooksConfig") if isinstance(doc.get("hooksConfig"), dict) else {}
+        if cfg.get("enabled") is False:
+            return "hooksConfig.enabled"
+        off = cfg.get("disabled")                   # by the hook's name, or by its command when it has no name
+        if isinstance(off, list) and any(isinstance(n, str) and (n == "holdshort" or n in commands) for n in off):
+            return "hooksConfig.disabled"
+    if agent == "codex":
+        features = doc.get("features") if isinstance(doc.get("features"), dict) else {}
+        if features.get("hooks") is False or features.get("codex_hooks") is False:
+            return "features.hooks"
+    return ""
+
+
+def user_off(agent: str) -> tuple[Path, str] | None:
+    """(file, setting) when the person's own settings, or their organization's, stop this app running Holdshort's hook."""
+    if agent not in OFF_FILES:
+        return None
+    path = Path.home() / OFF_FILES[agent][0]
+    commands = _own_commands(dict(hook_files())[agent])
+    setting = off_setting(agent, _read_small(path), commands)
+    if setting:
+        return path, setting
+    if agent == "claude-code":
+        for m in map(Path, CLAUDE_MANAGED):
+            doc = _read_small(m)
+            if doc.get("disableAllHooks") is True:
+                return m, "disableAllHooks"
+            if doc.get("allowManagedHooksOnly") is True and not _is_ours(doc.get("hooks") or {}):
+                return m, "allowManagedHooksOnly"
+    return None
+
+
+def project_off(cwd: str | Path) -> list[tuple[str, Path, str]]:
+    """(app, file, setting) for each settings file in this folder, or above it up to the top of the repository, that would
+    stop an app running Holdshort's hook in sessions started there. Costs a handful of file lookups when there is none."""
+    out, home = [], Path.home()
+    try:
+        here = Path(cwd).resolve()
+    except (OSError, ValueError, RuntimeError):
+        return out
+    commands: dict[str, list[str]] = {}
+    for depth, folder in enumerate([here, *here.parents]):
+        if depth > 8 or folder == home or folder.parent == folder:
+            break                                   # the person's own settings live in the home folder: user_off reads those
+        for agent, names in OFF_FILES.items():
+            for name in names:
+                path = folder / name
+                if not os.path.isfile(path):
+                    continue
+                if agent not in commands:
+                    commands[agent] = _own_commands(dict(hook_files())[agent])
+                setting = off_setting(agent, _read_small(path), commands[agent])
+                if setting:
+                    out.append((agent, path, setting))
+        if (folder / ".git").exists():
+            break
+    return out
+
+
+def off_words(agent: str, path: Path, setting: str) -> str:
+    """One plain sentence saying what a found off switch does."""
+    where = str(path).replace(str(Path.home()), "~", 1)
+    if setting == "allowManagedHooksOnly":
+        return f"{AGENTS[agent]} is set by your organization to run only its own hooks ({where}), so it does not run Holdshort's"
+    if setting in ("hooks.disabled", "hooksConfig.disabled"):
+        return f"{where} switches Holdshort's hook off in {AGENTS[agent]} ({setting})"
+    return f"{where} switches every hook off in {AGENTS[agent]} ({setting}), Holdshort's included"
 
 
 def hook_python(path: Path) -> str | None:

@@ -480,13 +480,31 @@ _SECRET_HUNT = rx(r"AKIA|ghp_|gho_|github_pat|sk-|xox[bap]|BEGIN[^|;&]{0,20}PRIV
 _HISTORY_FILE = rx(r"\.(zsh_history|bash_history|zhistory|python_history|node_repl_history|psql_history|mysql_history|sqlite_history|"
                            r"rediscli_history|irb_history|pry_history|lesshst|viminfo)\b|fish_history\b")
 RUN_FROM_REGISTRY = {"npx", "bunx", "uvx", "pnpx"}
-AI_APPS = {"claude", "codex", "gemini", "cursor-agent", "copilot", "droid"}
+AI_APPS = {"claude", "codex", "gemini", "cursor-agent", "copilot", "droid", "qwen", "kimi", "grok", "auggie", "kiro-cli"}
 # AI tools that can run commands and that Holdshort has no check inside
 OTHER_AI = {"aider", "interpreter", "open-interpreter", "sgpt", "goose", "opencode", "amp", "cline", "crush", "q", "plandex", "gptme"}
 _AI_AUTO = rx(r"(^|\s)(--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--yolo|-y|--yes|--yes-always|"
                       r"--auto[_-]run|--full-auto|--force|-f|--allow-all-tools|--trust-all-tools|--no-interaction|--approval-mode[= ](yolo|auto\S*)|"
                       r"--permission-mode[= ]bypassPermissions|--sandbox[= ]danger-full-access|--shell)(\s|=|$)")
-_AI_HOME = {"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GEMINI_CONFIG_DIR", "COPILOT_HOME", "USERPROFILE"}
+_AI_HOME = {"HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME", "GEMINI_CONFIG_DIR", "COPILOT_HOME", "USERPROFILE",
+            # each of these moves where the app reads its settings from (names taken from the apps' own code)
+            "GEMINI_CLI_HOME", "GEMINI_CLI_SYSTEM_SETTINGS_PATH", "GEMINI_CLI_USER_SETTINGS", "QWEN_HOME", "QWEN_CODE_SYSTEM_SETTINGS_PATH"}
+_HOOKS_FEATURE = rx(r"features\.(codex_)?hooks\s*=\s*(false|0|off|no)", re.I)
+
+
+def _hooks_off(rest: list[str]) -> bool:
+    """Is an AI app being started with its hooks switched off? Each form is from an app's own --help and was seen to work:
+    `claude --bare`, `qwen --bare`, `qwen --safe-mode`, `codex --disable hooks`, `codex -c features.hooks=false`."""
+    for i, t in enumerate(rest):
+        nxt = rest[i + 1] if i + 1 < len(rest) else ""
+        if t in ("--bare", "--safe-mode", "--no-hooks", "--disable-hooks", "--disable=hooks", "--disable=codex_hooks"):
+            return True
+        if t == "--disable" and nxt in ("hooks", "codex_hooks"):
+            return True
+        value = nxt if t in ("-c", "--config") else t.partition("=")[2] if t.startswith(("--config=", "-c=")) else ""
+        if value and _HOOKS_FEATURE.fullmatch(value.strip().strip("'\"")):
+            return True
+    return False
 MCP_FILES = rx(r"(^|[/\\])(\.mcp\.json|mcp\.json|mcp_config\.json|claude_desktop_config\.json|\.claude\.json|mcp_settings\.json)$"
                        r"|[/\\]\.codex[/\\]config\.toml$", re.I)
 _HOME_CHILD = rx(r"^(~|\$HOME|\$\{HOME\}|/Users/[^/]+|/home/[^/]+)(/[^/]+)?/?$")
@@ -1292,7 +1310,14 @@ def _simple_rest(part: str, toks: list[str], v: Verdict, self_names: tuple[str, 
         elif low in AI_APPS and args[:1] == ["plugin"] and args[1:2] and args[1] in ("uninstall", "remove", "disable", "rm") \
                 and any(n in args[2:] or any(a.startswith(n + "@") for a in args[2:]) for n in self_names):
             v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
-        elif low in AI_APPS and re.search(r"(^|\s)(--settings|--setting-sources|--mcp-config|--strict-mcp-config)(\s|=|$)", " " + " ".join(rest)):
+        elif low in AI_APPS and (args[:2] in (["hooks", "disable"], ["hooks", "remove"], ["hooks", "rm"], ["hooks", "uninstall"])
+                                 or args[:2] == ["features", "disable"] and args[2:3] and args[2] in ("hooks", "codex_hooks")):
+            # `qwen hooks disable --all` and `codex features disable hooks` each write the app's own off switch for hooks
+            v.add("critical", "tries to change or switch off the safety layer itself", "destructive")
+        elif low in AI_APPS and _hooks_off(rest):
+            v.add("high", "starts another AI agent with its hooks switched off, so nothing checks what it does")
+        elif low in AI_APPS and re.search(r"(^|\s)(--settings|--setting-sources|--mcp-config|--strict-mcp-config|--ignore-user-config|--admin-policy)(\s|=|$)",
+                                          " " + " ".join(t for t in rest if t.startswith("-"))):
             v.add("high", "starts another AI agent with its own settings swapped out")
         elif _AI_AUTO.search(" " + " ".join(t for t in rest if t.startswith("-"))):
             v.add("high", "starts another AI agent with its permission checks switched off" if low in AI_APPS

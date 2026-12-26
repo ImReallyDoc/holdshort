@@ -147,8 +147,11 @@ def cmd_watch(a) -> int:
         for f in found:
             print("! " + (f"{f['app']} / {f['server']} is not protected by Holdshort" if f["type"] == "unprotected"
                           else f"Holdshort's hook was removed from {f['app']} ({f['config']})" if f["type"] == "unhooked"
+                          else f"{f['words']}. Remove that setting to switch the checks back on." if f["type"] == "switched_off"
                           else f"Holdshort's own files were modified: {', '.join(f['files'][:5])}"))
-        print("All anchors in place." if not found else ("Re-wrapped." if a.rewrap else "Fix: holdshort wrap"))
+        only_off = bool(found) and all(f["type"] == "switched_off" for f in found)
+        if not only_off:
+            print("All anchors in place." if not found else ("Re-wrapped." if a.rewrap else "Fix: holdshort wrap"))
         return 0 if not found else 1
     print(f"Watching every {a.interval:g}s{' and re-wrapping automatically' if a.rewrap else ''}. Ctrl+C to stop.")
     try:
@@ -287,7 +290,7 @@ _NOT_SET_UP: list[str] = []      # apps whose settings file could not be read th
 
 def _add_hooks(strict: bool, only: str | None = None) -> int:
     """Put Holdshort in front of the built-in tools of every coding agent on this computer."""
-    from .hooks import AGENTS, install
+    from .hooks import AGENTS, RUN_INSIDE, install, off_words, user_off
     store, n = Store(), 0
     known = set(store._get("hooks_installed") or [])
     _NOT_SET_UP.clear()
@@ -306,7 +309,12 @@ def _add_hooks(strict: bool, only: str | None = None) -> int:
         if changed and loose:
             print(f"{AGENTS[agent]}: {path.name} had comments or trailing commas, which could not be kept. "
                   f"The file as it was is saved next to it (…holdshort-backup…).")
-        if not changed:
+        off = user_off(agent)
+        if off:
+            _NOT_SET_UP.append(AGENTS[agent])
+            print(f"{AGENTS[agent]}: Holdshort's hook is in place, but {off_words(agent, *off)}.\n"
+                  f"          Holdshort is NOT checking {AGENTS[agent]} until that setting is removed.")
+        elif not changed:
             print(f"{AGENTS[agent]}: its own tools are already checked by Holdshort")
         elif agent == "codex":
             print("Codex: Holdshort now checks its shell commands and file changes.\n"
@@ -315,7 +323,7 @@ def _add_hooks(strict: bool, only: str | None = None) -> int:
             print(f"{AGENTS[agent]}: Holdshort now checks its shell commands, file changes and MCP calls (beta).")
         else:
             print(f"{AGENTS[agent]}: Holdshort now checks its shell commands, file changes and web fetches."
-                  + ("" if agent == "claude-code" else " (built from the app's hook documentation; not yet run against the app itself)")
+                  + ("" if agent in RUN_INSIDE else " (built from the app's hook documentation; not yet run against the app itself)")
                   + (f"\n          {AGENTS[agent].split(' (')[0]} can only block or allow, so questions about its actions appear on the Holdshort dashboard."
                      if agent in ("windsurf", "augment", "kiro", "kimi", "grok") else ""))
     store._set("hooks_installed", sorted(known))
@@ -967,7 +975,7 @@ def cmd_doctor(a) -> int:
                 ok = False
                 print(f"  ! {app} / {name}: NOT protected. Fix: holdshort wrap")
 
-    from .hooks import AGENTS, agents_here, hook_client, hook_python, installed
+    from .hooks import AGENTS, agents_here, hook_client, hook_python, installed, off_words, project_off, user_off
     agents = agents_here()
     if agents:
         print("\nCoding agents (their built-in tools: shell commands, file edits, web fetches):")
@@ -984,6 +992,10 @@ def cmd_doctor(a) -> int:
             elif client and not Path(client).exists():
                 ok = False
                 print(f"  ! {AGENTS[agent]}: hook points at {client}, which no longer exists. Re-run: holdshort wrap")
+            elif user_off(agent):
+                ok = False
+                print(f"  ! {AGENTS[agent]}: NOT checked. {off_words(agent, *user_off(agent))}. Remove that setting (or set it "
+                      f"the other way) and Holdshort's checks are back.")
             else:
                 print(f"  ok: {AGENTS[agent]}: checked by Holdshort"
                       + ("  (in Codex, run /hooks once to approve it)" if agent == "codex" else ""))
@@ -996,6 +1008,13 @@ def cmd_doctor(a) -> int:
             except (OSError, ValueError) as e:
                 fix = f"Its settings file {path} can't be read ({e}); fix or move that file, then run: holdshort wrap"
             print(f"  ! {AGENTS[agent]}: only its MCP servers are covered; shell commands and file edits are not. {fix}")
+
+    hooked = {a for a, p in agents if installed(p)}
+    for agent, path, setting in project_off(os.getcwd()):
+        if agent in hooked:
+            ok = False
+            print(f"  ! This folder: {off_words(agent, path, setting)}. Sessions started here are NOT checked until that "
+                  f"setting is removed.")
 
     if agents and os.name == "posix":
         from .fastpath import status as fast_status

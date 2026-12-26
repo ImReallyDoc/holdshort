@@ -55,6 +55,29 @@ def unhooked() -> list[tuple[str, str]]:
     return [(AGENTS[a], str(p)) for a, p in hook_files() if str(p) in was and not installed(p)]
 
 
+def switched_off(store: Store | None = None) -> list[tuple[str, str, str]]:
+    """(app id, settings file, setting) wherever an app's own setting stops it running Holdshort's hook: in the person's
+    settings (or their organization's), and in the project folders Holdshort has lately worked in. Only apps Holdshort is
+    installed in count."""
+    from .hooks import OFF_FILES, hook_files, installed, project_off, user_off
+    files, out, seen = dict(hook_files()), [], set()
+    mine = [a for a in OFF_FILES if installed(files[a])]
+    for agent in mine:
+        hit = user_off(agent)
+        if hit:
+            out.append((agent, str(hit[0]), hit[1]))
+    try:
+        folders = list((store or Store())._get("worked_in") or {})
+    except Exception:
+        folders = []
+    for folder in folders[-40:]:
+        for agent, path, setting in project_off(folder):
+            if agent in mine and str(path) not in seen:
+                seen.add(str(path))
+                out.append((agent, str(path), setting))
+    return out
+
+
 # ---- integrity of Holdshort itself ------------------------------------------------
 def package_files() -> list[Path]:
     root = Path(__file__).parent
@@ -88,6 +111,9 @@ def scan() -> list[dict]:
     findings = [{"type": "unprotected", "app": app, "server": name, "config": str(path)}
                 for app, path, name in unprotected()]
     findings += [{"type": "unhooked", "app": app, "config": path} for app, path in unhooked()]
+    from .hooks import AGENTS, off_words
+    findings += [{"type": "switched_off", "app": AGENTS[a], "config": path, "setting": setting, "words": off_words(a, Path(path), setting)}
+                 for a, path, setting in switched_off()]
     integ = integrity()
     if integ["status"] == "modified":
         findings.append({"type": "modified", "files": integ["changed"]})
@@ -127,6 +153,11 @@ def respond(findings: list[dict], store: Store, notify: dict | None = None, rewr
                   {"reasons": [f"Holdshort's hook was removed from: {names}"], "rewrapped": back})
         Notifier(notify or {}).flagged(source, "Holdshort protection", [f"hook removed from {names}"])
         fixed += back
+    off = [f for f in findings if f["type"] == "switched_off"]
+    if off:
+        store.log(source, "tamper", None, "detected", "high", {"reasons": [f["words"] + ". Nothing that app does there is checked "
+                                                                           "until that setting is removed." for f in off]})
+        Notifier(notify or {}).flagged(source, "Holdshort protection", [f["words"] for f in off])
     for f in findings:
         if f["type"] == "modified":
             store.log(source, "tamper", None, "detected", "high",

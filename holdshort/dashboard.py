@@ -84,9 +84,25 @@ def make_handler(store: Store, token: str, port: int, key: str | None = None):
                         "restore": [m["path"] for m in plan["restore"]], "new": plan["new"]})
         return out
 
+    off_cache: dict = {"at": 0.0, "found": {}}
+
+    def switched_off() -> dict:
+        """{app id: why its checks are off}. Looked up every few seconds, not on every refresh of the page."""
+        if time.time() - off_cache["at"] > 5:
+            from .anchors import switched_off as find
+            found: dict = {}
+            try:
+                for a, path, setting in find(store):
+                    found.setdefault(a, hooks.off_words(a, Path(path), setting))
+            except Exception:
+                pass
+            off_cache.update(at=time.time(), found=found)
+        return off_cache["found"]
+
     def agents() -> list[dict]:
+        off = switched_off()
         return [{"id": a, "name": hooks.AGENTS[a], "present": hooks.app_dir(a, p).is_dir(), "watched": hooks.installed(p)}
-                for a, p in hooks.hook_files()]
+                | ({"off": off[a]} if a in off else {}) for a, p in hooks.hook_files()]
     allowed_hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     allowed_origins = {f"http://{h}" for h in allowed_hosts}
     page = resources.files("holdshort").joinpath("dashboard.html").read_text(encoding="utf-8").replace("__TOKEN__", token)
