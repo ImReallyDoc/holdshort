@@ -31,7 +31,8 @@ from .policy import Policy
 from .store import Store, warn
 from ._lite import rx
 
-AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid", "windsurf": "Windsurf"}
+AGENTS = {"claude-code": "Claude Code", "codex": "Codex", "cursor": "Cursor", "gemini": "Gemini CLI", "copilot": "GitHub Copilot CLI", "droid": "Factory Droid", "windsurf": "Windsurf",
+          "augment": "Augment (Auggie)"}
 SELF = ("holdshort", "belay")     # the old name still runs it, so the old name is protected the same way
 
 SHELL_TOOLS = {"bash", "powershell", "shell", "local_shell", "exec_command", "run_terminal_cmd", "terminal", "exec", "unified_exec",
@@ -41,9 +42,9 @@ WRITE_TOOLS = {"write", "edit", "multiedit", "notebookedit", "str_replace_editor
 DELETE_TOOLS = {"delete", "delete_file"}
 READ_TOOLS = {"read", "notebookread", "read_file", "view_image", "view", "read_many_files"}
 SEARCH_TOOLS = {"glob", "grep", "ls", "list_dir", "codebase_search", "file_search", "grep_search", "list_directory",
-                "search_file_content"}
-FETCH_TOOLS = {"webfetch", "web_fetch", "fetch"}
-WEBSEARCH_TOOLS = {"websearch", "web_search", "google_web_search"}
+                "search_file_content", "find", "codebase-retrieval"}
+FETCH_TOOLS = {"webfetch", "web_fetch", "fetch", "web-fetch"}
+WEBSEARCH_TOOLS = {"websearch", "web_search", "google_web_search", "web-search"}
 _LIVE_KEY = rx(r"\b(?:AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|"
                        r"xox[baprs]-[A-Za-z0-9-]{10,})|-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")
 _URL = rx(r"https?://[^\s\"'<>)\]]+")
@@ -1488,7 +1489,7 @@ def describe(agent: str, tool_name: str, tool_input, cwd: str = "", mcp_server: 
         scan = scan | {"reaches": "~/.holdshort/"}            # nor the program that checks it
     if low in WRITE_TOOLS:
         # What the text says isn't judged (notes about attacks are just notes), with one exception: a live-looking key.
-        text = " ".join(str(inp.get(k) or "") for k in ("content", "new_string", "new_str", "file_text", "text"))
+        text = " ".join(str(inp.get(k) or "") for k in ("content", "new_string", "new_str", "file_text", "text", "file_content"))
         if shell.AGENT_RULES.search(" " + str(scan.get("file_path") or path)):
             return Action(agent, name, args, _info("high", "changes the standing instructions your AI agents read at the start of every session",
                                                    {"writes"}, scan=scan))
@@ -2059,6 +2060,70 @@ def _windsurf(payload: dict, store: Store, policy: Policy) -> dict | None:
     return None
 
 
+# Augment's tool names (1.x, and the 0.x names it still sends) in the terms Holdshort judges by. Augment documents the
+# input fields of bash (`command`) and edit (`path`, `edits` of `oldText`/`newText`); the rest are read by the usual names.
+AUGMENT_TOOLS = {"bash": "Bash", "launch-process": "Bash", "read": "Read", "view": "Read", "write": "Write",
+                 "save-file": "Write", "edit": "MultiEdit", "str-replace-editor": "MultiEdit", "remove-files": "Delete",
+                 "web-fetch": "WebFetch", "web-search": "WebSearch", "grep": "Grep", "find": "Glob",
+                 "codebase-retrieval": "Grep"}
+AUGMENT_SERVICES = {"github-api": "github", "linear": "linear"}    # built-in tools that act on an outside service
+
+
+def _augment_edits(inp: dict) -> list[dict]:
+    """Augment's edits ({oldText, newText}, or the 0.x old_str_1/new_str_1 pairs) as Holdshort's old_string/new_string."""
+    out = [{"old_string": str(e.get("oldText", e.get("old_string", "")) or ""),
+            "new_string": str(e.get("newText", e.get("new_string", "")) or "")}
+           for e in inp.get("edits") or [] if isinstance(e, dict)]
+    n = 1
+    while f"new_str_{n}" in inp or f"old_str_{n}" in inp:
+        out.append({"old_string": str(inp.get(f"old_str_{n}") or ""), "new_string": str(inp.get(f"new_str_{n}") or "")})
+        n += 1
+    if not out and ("new_str" in inp or "old_str" in inp):
+        out.append({"old_string": str(inp.get("old_str") or ""), "new_string": str(inp.get("new_str") or "")})
+    return out
+
+
+def _augment(payload: dict, store: Store, policy: Policy) -> dict | None:
+    """Augment's CLI (Auggie) hooks: Claude Code's shape, its own tool names. A PreToolUse hook can block (exit code 2,
+    the reason on stderr) but can't yet ask the person, so Holdshort does its own asking, as for Windsurf."""
+    event = str(payload.get("hook_event_name") or "")
+    if event not in ("PreToolUse", "PostToolUse"):
+        return None
+    name = str(payload.get("tool_name") or "")
+    inp = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    roots = payload.get("workspace_roots") or []
+    cwd = str(payload.get("cwd") or (roots[0] if roots else "") or os.getcwd())
+    session = str(payload.get("conversation_id") or "")
+    if payload.get("is_mcp_tool"):
+        meta = payload.get("mcp_metadata") if isinstance(payload.get("mcp_metadata"), dict) else {}
+        server = str(meta.get("mcpExecutedToolServerName") or "")
+        if not server and "_" in name:
+            server = name.rsplit("_", 1)[1]          # MCP tools are named {tool}_{server}
+        tool = name[:-(len(server) + 1)] if server and name.endswith("_" + server) else name
+        action = describe("augment", tool, inp, cwd, server or "mcp")
+    elif name.lower() in AUGMENT_SERVICES:
+        action = describe("augment", name, inp, cwd, AUGMENT_SERVICES[name.lower()])
+    else:
+        mapped = AUGMENT_TOOLS.get(name.lower(), name)
+        args = dict(inp)
+        if mapped == "MultiEdit":
+            args = {"file_path": inp.get("path") or inp.get("file_path") or "", "edits": _augment_edits(inp)}
+        elif mapped == "Bash" and "command" not in args and isinstance(inp.get("cmd"), str):
+            args["command"] = inp["cmd"]
+        action = describe("augment", mapped, args, cwd, habits=habits_for(store, policy) if mapped == "Bash" else None)
+    if action is None:
+        return None
+    if event == "PreToolUse":
+        outcome, text = decide("augment", action, session, True, False, store, policy)
+        return {"block": text} if outcome == "deny" else None
+    if _made_by_agent(AUGMENT_TOOLS.get(name.lower(), name)):
+        _wrote(action, store)
+        return None
+    response = payload.get("tool_output") if payload.get("tool_output") is not None else payload.get("tool_result")
+    after("augment", action, response, session, store, policy)
+    return None
+
+
 def _cursor(payload: dict, store: Store, policy: Policy) -> dict | None:
     event = str(payload.get("hook_event_name") or "")
     session = str(payload.get("conversation_id") or "")
@@ -2133,6 +2198,8 @@ def handle(agent: str, payload: dict, store: Store | None = None, policy: Policy
         return _copilot(payload, store, policy)
     if agent == "windsurf":
         return _windsurf(payload, store, policy)
+    if agent == "augment":
+        return _augment(payload, store, policy)
     return _claude_like(agent, payload, store, policy)
 
 
@@ -2280,7 +2347,7 @@ def main(agent: str, stdin=None, stdout=None, stderr=None) -> int:
         answer = handle(agent, payload)
         if answer is None and agent == "gemini":
             answer = {}                     # Gemini CLI reads its answer as JSON every time; {} says "nothing to add"
-        if agent == "windsurf":             # Windsurf reads the exit code, and shows the agent what is on stderr
+        if agent in ("windsurf", "augment"):  # these read the exit code, and show the agent what is on stderr
             _maybe_sync()
             if answer and answer.get("block"):
                 print(answer["block"], file=stderr)
@@ -2381,13 +2448,13 @@ def hook_files() -> list[tuple[str, Path]]:
             ("copilot", home / ".copilot/settings.json"),
             # Droid reads hooks.json ahead of settings.json: an event set there replaces the same event in settings.json
             ("droid", home / ".factory/hooks.json" if (home / ".factory/hooks.json").exists() else home / ".factory/settings.json"),
-            ("windsurf", home / ".codeium/windsurf/hooks.json")]
+            ("windsurf", home / ".codeium/windsurf/hooks.json"), ("augment", home / ".augment/settings.json")]
 
 
 # The program each app installs. Its settings folder only appears the first time the app is opened, so an app that is
 # installed but not yet opened would otherwise be skipped: then its first session runs with nothing checking it.
 AGENT_PROGRAMS = {"claude-code": ("claude",), "codex": ("codex",), "cursor": ("cursor-agent",), "gemini": ("gemini",),
-                  "copilot": ("copilot",), "droid": ("droid",)}
+                  "copilot": ("copilot",), "droid": ("droid",), "augment": ("auggie",)}
 
 
 def _program_dirs() -> list[str]:
@@ -2473,6 +2540,13 @@ def install(agent: str, path: Path, strict: bool = False) -> bool:
         for event in WINDSURF_EVENTS:
             kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
             hooks[event] = [{"command": _command(agent), "powershell": "& " + _command(agent), "show_output": True}] + kept
+    elif agent == "augment":
+        # Augment: Claude Code's shape, timeouts in milliseconds. A plain matcher never matches an MCP tool there, so a
+        # second entry with the mcp: prefix covers those.
+        for event, blocking in (("PreToolUse", True), ("PostToolUse", False)):
+            kept = [e for e in hooks.get(event) or [] if not _is_ours(e)]
+            h = {"type": "command", "command": _command(agent), "timeout": (TIMEOUT if blocking else 60) * 1000}
+            hooks[event] = [{"matcher": ".*", "hooks": [h]}, {"matcher": "mcp:.*", "hooks": [dict(h)]}] + kept
     elif agent == "cursor":
         data.setdefault("version", 1)
         for event, blocking in CURSOR_EVENTS.items():

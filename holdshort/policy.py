@@ -129,6 +129,7 @@ PROTECTED_MARKERS = [
     "/.gemini/settings.json", "/.copilot/settings.json", "/.copilot/hooks/", "/etc/gemini-cli/", "/etc/github-copilot/",
     "/.factory/settings.json", "/.factory/settings.local.json", "/.factory/hooks.json",
     "/.codeium/windsurf/hooks.json", "/.codeium/hooks.json", "/.windsurf/hooks.json", "/etc/windsurf/",
+    "/.augment/settings.json", "/.augment/settings.local.json", "/etc/augment/", "/programdata/augment/",
     "/library/application support/holdshort/", "/programdata/holdshort/",
 ]
 
