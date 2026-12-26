@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "Apache-2.0"}
 authors = [{name = "Julian Phillips"}]
-keywords = ["ai-agents", "ai-security", "claude-code", "mcp", "guardrails", "permissions", "prompt-injection", "codex", "cursor"]
+keywords = ["ai-agents", "ai-security", "claude-code", "mcp", "guardrails", "permissions", "prompt-injection", "codex", "cursor", "gemini-cli", "github-copilot", "qwen-code", "kiro", "kimi-code", "windsurf", "augment"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",

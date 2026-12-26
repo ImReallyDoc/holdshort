@@ -16,7 +16,7 @@ For the first two, paste the command exactly, and say which app ran it (Claude C
 git clone https://github.com/ImReallyDoc/holdshort && cd holdshort
 pip install -e ".[dev]" ./cloud      # Python 3.11 or newer
 pytest -q                            # about two minutes
-holdshort prove                      # the attack test: must stay 310 of 310 stopped, 0 of 287 interrupted
+holdshort prove                      # the attack test: must stay 320 of 320 stopped, 0 of 299 interrupted
 python bench/run.py                  # the scoreboard against fresh attack rounds
 ```
 

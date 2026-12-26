@@ -2,19 +2,39 @@
 
 ## 0.37.0 (2026-12-26)
 
-**Augment's CLI (Auggie) is now covered: eight coding agents**
+**Eleven coding agents, and the tools that run commands by another route**
 
-- **`holdshort wrap` now also protects Augment's CLI.** The hook goes into `~/.augment/settings.json` next to any hooks
-  you already have, once for its own tools and once for MCP tools (Augment only sends those to an `mcp:` matcher).
-  `holdshort unwrap` takes it out again and leaves yours.
-- **Its tools are read by what they do**: `bash` as a shell command, `edit` with its `oldText`/`newText` edits, `write`,
-  `read`, `web-fetch`, and MCP tools with the server named, from the tool name or from Augment's metadata. The names
-  Auggie 0.x used (`launch-process`, `str-replace-editor`, `save-file`, `view`) work too.
-- **Augment's hooks can block but not ask yet**, so a risky action waits on the dashboard, and is blocked if nobody
-  answers, as with Windsurf. A refused action comes back with Holdshort's reason shown to the agent.
-- **Augment's settings files are protected**: an agent can't edit `~/.augment/settings.json` to take Holdshort out.
-- It runs through the fast path on macOS and Linux like the other agents. Built from Augment's published hooks
-  reference; not yet tried against the real app.
+- **A background watch is now read as the command it is.** Claude Code's `Monitor` tool starts a shell command that
+  keeps running. Holdshort treated it as housekeeping and did not look at it, so `rm -rf ~` or `curl … | sh` given to
+  Monitor went through without a word from Holdshort (Claude Code's own permission prompt still applied, unless it was
+  switched off). It is now judged exactly as the same command given to the shell tool. A Monitor that listens to a
+  WebSocket is treated as reading a web page: what arrives is outside content, and data packed into the address is noticed.
+- **Text typed into a shell that is already open is read too.** Codex's `write_stdin`, Copilot's `write_bash` and
+  Augment's `write-process` send keystrokes to a running program. Ordinary input (`y`, `npm test`, Ctrl-C) passes
+  silently; a dangerous command typed there gets the answer it would get on its own.
+- **Posting under your name and cloud tasks wait for you.** Claude Code's `CodeHost` (comments on GitLab, Bitbucket and
+  Azure DevOps) and `RemoteTrigger` (scheduled tasks in the cloud that outlive the session) are asked about.
+- **Fewer false alarms.** `CronDelete`, `PushNotification`, `SendUserFile`, `TeamDelete` and Copilot's `read_bash`,
+  `stop_bash` and `list_bash` were asked about because of a word in their name, and blocked in unattended runs. They
+  change nothing of yours and are no longer questioned.
+- **Four more coding agents: Augment (Auggie), Qwen Code, Kiro CLI and Kimi Code.** `holdshort wrap` finds and protects
+  each; `holdshort unwrap` takes Holdshort out and leaves your own hooks.
+  - *Augment*: the hook goes into `~/.augment/settings.json`, once for its own tools and once for MCP tools.
+  - *Qwen Code*: it can ask you itself, so questions go to it, as with Claude Code; in `yolo` mode Holdshort asks.
+  - *Kiro CLI 3*: one hook file of Holdshort's own in `~/.kiro/hooks/`. Its AWS tool is read as the `aws` command it
+    stands for, so `terminate-instances` is held and `s3 ls` is not.
+  - *Kimi Code*: two entries at the end of `~/.kimi-code/config.toml`, every other line untouched. Kimi stops a hook
+    after ten minutes and then runs the action, so for Kimi an unanswered question is refused after nine.
+  - Augment, Kiro and Kimi can block but not ask, so a risky action waits on the dashboard and is blocked if nobody answers.
+  - Each app's settings files are protected: an agent can't edit them to take Holdshort out.
+- **GitHub Copilot in VS Code.** Copilot sessions in VS Code and the GitHub Copilot app read the same
+  `~/.copilot/settings.json` hooks as Copilot CLI (per VS Code's documentation), so Holdshort's Copilot hook applies
+  there. `holdshort wrap` now adds it when it finds the Copilot extension in VS Code, with or without the CLI.
+- **Fixed for Factory Droid:** with hooks in `~/.factory/hooks.json`, Holdshort was installed and working but shown as
+  "not watched", and `holdshort unwrap` could fail with an error. Both are fixed.
+- `holdshort prove` now runs 320 attacks and 299 everyday actions (10 attacks through side doors, 12 everyday uses of
+  the tools above). All new agents run through the fast path on macOS and Linux. The new adapters are built from each
+  app's published reference and have not been tried against the real apps.
 
 ## 0.36.0 (2026-12-24)
 
