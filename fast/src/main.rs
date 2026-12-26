@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{exit, Command, Stdio};
 use std::time::Duration;
 
-const AGENTS: [&str; 7] = ["claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf"];
+const AGENTS: [&str; 8] = ["claude-code", "codex", "cursor", "gemini", "copilot", "droid", "windsurf", "augment"];
 /// Longer than the longest wait for a person to answer an approval card that a policy allows (hooks.TIMEOUT).
 const ANSWER_WAIT: Duration = Duration::from_secs(3760);
 const MAX_ITEM: u32 = 64 * 1024 * 1024;
