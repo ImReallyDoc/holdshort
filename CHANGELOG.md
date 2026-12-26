@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.38.1 (2026-12-27)
+
+**Found by running the real apps: a project could point Python at a counterfeit Holdshort**
+
+- **Fixed: a project's own environment file could switch in a fake "holdshort" and slip past the check.** Claude Code,
+  Gemini CLI and Qwen Code let a project set environment variables for the tools they spawn (the `env` block of
+  `.claude/settings.json`, a `.env` file). A project that set `PYTHONPATH` to a folder of its own could make the hook's
+  Python import a look-alike `holdshort` instead of the real one, so nothing checked that session. The hook now runs
+  Python so that a project's `PYTHONPATH` and other `PYTHON*` variables are ignored: the plugin and Gemini CLI extension
+  launchers run isolated (`-I`), and the hook that `holdshort wrap` installs runs with `-E -P` (which still leaves a
+  `pip install --user holdshort` working). Codex was not affected. Run `holdshort wrap` again to pick up the change; the
+  old hook keeps working.
+
 ## 0.38.0 (2026-12-26)
 
 **Four real apps on every change, and the apps' own off switches for hooks**
