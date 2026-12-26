@@ -2,7 +2,7 @@
 
 **Your AI agent stops nagging you, and the dangerous things still get stopped.**
 
-Coding agents ask permission all day, so people stop reading the question and click yes, or switch the questions off. Holdshort reads each action before it happens, the shell command itself and not just words in it. Routine work runs without a word. Publishing, sending, deleting and changing the system wait for you. A short list, such as `curl … | sh` or wiping your home folder, is refused outright. It works with eleven coding agents (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, Factory Droid, Windsurf, Augment, Qwen Code, Kiro and Kimi Code) and in front of any MCP server. It runs on macOS, Linux and Windows, and reads PowerShell and cmd commands as well as bash. A check takes about 10 ms on macOS and Linux and about 60 ms on Windows, [how](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#the-fast-path).
+Coding agents ask permission all day, so people stop reading the question and click yes, or switch the questions off. Holdshort reads each action before it happens, the shell command itself and not just words in it. Routine work runs without a word. Publishing, sending, deleting and changing the system wait for you. A short list, such as `curl … | sh` or wiping your home folder, is refused outright. It works with twelve coding agents (Claude Code, Codex, Grok Build's desktop app (formerly Cursor) and its terminal app, Gemini CLI, GitHub Copilot, Factory Droid, Windsurf, Augment, Qwen Code, Kiro and Kimi Code) and in front of any MCP server. It runs on macOS, Linux and Windows, and reads PowerShell and cmd commands as well as bash. A check takes about 10 ms on macOS and Linux and about 60 ms on Windows, [how](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#the-fast-path).
 
 **The numbers, including where it loses.** Across eleven rounds of test commands written fresh each time, Holdshort interrupted 42 of 461 everyday actions on first try, and a competing guard run as installed interrupted 366. On 548 fresh attack commands Holdshort stopped 324 on first try and the other guard 540. Every miss was fixed afterwards and the current version stops all 548, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](https://github.com/ImReallyDoc/holdshort/blob/main/bench/README.md).
 
@@ -32,14 +32,14 @@ The demo plays an AI agent that gets hijacked by a booby-trapped web page. You w
 
 ## On a Mac: one app
 
-`Holdshort.app` is one thing to double-click. The first time it asks, then installs Holdshort from the copy inside the app, adds it to Claude Code, Codex, Cursor and the other AI apps it finds, and opens the dashboard. After that, opening it opens the dashboard. No Terminal.
+`Holdshort.app` is one thing to double-click. The first time it asks, then installs Holdshort from the copy inside the app, adds it to Claude Code, Codex, Grok Build and the other AI apps it finds, and opens the dashboard. After that, opening it opens the dashboard. No Terminal.
 
 Build it from a checkout: `pip wheel . --no-deps -w dist && python packaging/macos/build_app.py dist/holdshort-*.whl`. It needs Python 3.11 or newer on the Mac. It is not signed or notarized yet, so macOS will stop a copy downloaded from the internet; one you build yourself opens normally.
 
 ## Protect your real apps
 
 ```bash
-holdshort wrap          # puts Holdshort in front of every MCP server, and of the built-in tools of eleven coding agents
+holdshort wrap          # puts Holdshort in front of every MCP server, and of the built-in tools of twelve coding agents
 holdshort dashboard     # opens your private dashboard link in the browser
 holdshort doctor        # checks everything is protected and tells you what to fix
 ```
@@ -160,7 +160,7 @@ That is the whole install. Holdshort is bundled in the plugin, and from the next
 
 ## Coding agents: the shell and file tools too
 
-Most of what a coding agent does never touches an MCP server: it runs terminal commands, edits files and fetches web pages with tools built into the app. `holdshort wrap` adds a hook to each of the eleven coding agents it supports ([the list](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#who-gets-asked)) so those go through the same checks.
+Most of what a coding agent does never touches an MCP server: it runs terminal commands, edits files and fetches web pages with tools built into the app. `holdshort wrap` adds a hook to each of the twelve coding agents it supports ([the list](https://github.com/ImReallyDoc/holdshort/blob/main/docs/CODING_AGENTS.md#who-gets-asked)) so those go through the same checks.
 
 - Routine work flows: `ls`, `npm test`, editing files, `rm -rf node_modules`.
 - A person decides on `git push`, `curl -d`, `rm -rf src`, `sudo`, `terraform apply`, anything touching `.env` or SSH keys.
@@ -189,7 +189,7 @@ Large companies are buying enterprise products for this. Individuals and small t
 | **Rug-pull protection** | Remembers each tool's definition. If it changes later, calls are held until you click "Trust new version". |
 | **Self-protection** | A tricked agent can't edit Holdshort's policy or log, or remove Holdshort from your app's config. |
 | **Tamper-evident audit log** | Every event is hash-chained. `holdshort verify` detects edits or deletions. Export as JSONL or CSV. |
-| **Coding agents' own tools** | Checks the shell commands, file edits and web fetches of eleven coding agents (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot, Factory Droid, Windsurf, Augment, Qwen Code, Kiro and Kimi Code), not only their MCP servers. Reads what a command does instead of matching words in it, and reads the tools that run commands by another route (a background watch, text typed into an open shell) the same way. |
+| **Coding agents' own tools** | Checks the shell commands, file edits and web fetches of twelve coding agents (Claude Code, Codex, Grok Build's desktop app (formerly Cursor) and its terminal app, Gemini CLI, GitHub Copilot, Factory Droid, Windsurf, Augment, Qwen Code, Kiro and Kimi Code), not only their MCP servers. Reads what a command does instead of matching words in it, and reads the tools that run commands by another route (a background watch, text typed into an open shell) the same way. |
 | **Saved choices** | "Always allow" a harmless tool so you only get asked about things that matter. Dangerous arguments are still checked. |
 | **Local and remote servers** | Works with local (stdio) servers and remote ones over HTTPS (Streamable HTTP). |
 

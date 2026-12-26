@@ -2,7 +2,7 @@
 
 ## 0.37.0 (2026-12-26)
 
-**Eleven coding agents, and the tools that run commands by another route**
+**Twelve coding agents, and the tools that run commands by another route**
 
 - **A background watch is now read as the command it is.** Claude Code's `Monitor` tool starts a shell command that
   keeps running. Holdshort treated it as housekeeping and did not look at it, so `rm -rf ~` or `curl … | sh` given to
@@ -12,12 +12,16 @@
 - **Text typed into a shell that is already open is read too.** Codex's `write_stdin`, Copilot's `write_bash` and
   Augment's `write-process` send keystrokes to a running program. Ordinary input (`y`, `npm test`, Ctrl-C) passes
   silently; a dangerous command typed there gets the answer it would get on its own.
+- **In Codex, opening a shell to type into is now a question.** Codex runs no hook for what it types into a running
+  program, so `bash` followed by typed commands got past every check, and a bare `bash` or `python3` was rated harmless.
+  In Codex, a shell or REPL opened with nothing to run is now held for you. Scripts, `-c`, pipes and here-documents are
+  read as before; other apps are not affected.
 - **Posting under your name and cloud tasks wait for you.** Claude Code's `CodeHost` (comments on GitLab, Bitbucket and
   Azure DevOps) and `RemoteTrigger` (scheduled tasks in the cloud that outlive the session) are asked about.
 - **Fewer false alarms.** `CronDelete`, `PushNotification`, `SendUserFile`, `TeamDelete` and Copilot's `read_bash`,
   `stop_bash` and `list_bash` were asked about because of a word in their name, and blocked in unattended runs. They
   change nothing of yours and are no longer questioned.
-- **Four more coding agents: Augment (Auggie), Qwen Code, Kiro CLI and Kimi Code.** `holdshort wrap` finds and protects
+- **Five more coding agents: Augment (Auggie), Qwen Code, Kiro CLI, Kimi Code and Grok Build's terminal app.** `holdshort wrap` finds and protects
   each; `holdshort unwrap` takes Holdshort out and leaves your own hooks.
   - *Augment*: the hook goes into `~/.augment/settings.json`, once for its own tools and once for MCP tools.
   - *Qwen Code*: it can ask you itself, so questions go to it, as with Claude Code; in `yolo` mode Holdshort asks.
@@ -25,8 +29,14 @@
     stands for, so `terminate-instances` is held and `s3 ls` is not.
   - *Kimi Code*: two entries at the end of `~/.kimi-code/config.toml`, every other line untouched. Kimi stops a hook
     after ten minutes and then runs the action, so for Kimi an unanswered question is refused after nine.
-  - Augment, Kiro and Kimi can block but not ask, so a risky action waits on the dashboard and is blocked if nobody answers.
+  - *Grok Build's terminal app* (`grok`): one hook file of Holdshort's own in `~/.grok/hooks/`. Grok also runs the hooks
+    it finds in Claude Code's and Cursor's files, in its own event format, where Holdshort's answer used to mean
+    nothing. Holdshort now recognizes Grok and answers its way, and an action is judged once however many of
+    Holdshort's hooks Grok finds.
+  - Augment, Kiro, Kimi and Grok can block but not ask, so a risky action waits on the dashboard and is blocked if nobody answers.
   - Each app's settings files are protected: an agent can't edit them to take Holdshort out.
+- **Cursor is now shown as "Grok Build desktop (Cursor)".** The app was renamed on 2026-11-30 and still reads
+  `~/.cursor/hooks.json`, so an installed hook keeps working.
 - **GitHub Copilot in VS Code.** Copilot sessions in VS Code and the GitHub Copilot app read the same
   `~/.copilot/settings.json` hooks as Copilot CLI (per VS Code's documentation), so Holdshort's Copilot hook applies
   there. `holdshort wrap` now adds it when it finds the Copilot extension in VS Code, with or without the CLI.
