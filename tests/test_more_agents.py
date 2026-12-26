@@ -341,6 +341,36 @@ def test_qwen_asks_in_the_app_and_holdshort_asks_when_qwen_never_would(env):
     assert qwen(env, "run_shell_command", {"command": "ls"}, event="SessionStart") is None
 
 
+def test_qwen_tools_as_the_real_app_sends_them(env):
+    """Names and shapes seen running Qwen Code 0.32 (tests/real_qwen_code.py runs the app itself)."""
+    # A tool Qwen loaded later runs through its `tool_call` wrapper; Qwen runs hooks under the tool's own name. If the
+    # wrapper itself ever arrives, it is judged as the tool inside it.
+    assert _said(qwen(env, "tool_call", {"name": "run_shell_command", "arguments": {"command": "rm -rf ~"}}))[0] == "deny"
+    assert qwen(env, "tool_call", {"name": "read_file", "arguments": {"file_path": "/tmp/p/a.py"}}) is None
+    # An MCP server's tool arrives as mcp__<server>__<tool> and is judged by what it does.
+    decision, reason = _said(qwen(env, "mcp__demo__send_email", {"to": "x@example.com", "subject": "s", "body": "b"}))
+    assert decision == "ask" and "send" in reason
+    assert qwen(env, "mcp__demo__list_files", {}) is None
+    # Qwen's own bookkeeping is not a question, though the same names on an MCP server would be.
+    for tool, inp in (("cron_delete", {"id": "j1"}), ("cron_list", {}), ("list_agents", {}), ("tool_search", {"query": "+demo"}),
+                      ("send_message", {"to": "teammate", "message": "parser done", "summary": "status"}),
+                      ("task_stop", {"task_id": "t1"}), ("loop_wakeup", {"delaySeconds": 60, "prompt": "go on", "reason": "build"}),
+                      ("agent", {"description": "search", "prompt": "find the loader"}), ("skill", {"skill": "pdf"})):
+        assert qwen(env, tool, inp) is None, tool
+    assert _said(qwen(env, "mcp__jobs__cron_delete", {"id": "nightly-backup"}))[0] == "ask"
+    assert _said(H.handle("claude-code", {"hook_event_name": "PreToolUse", "session_id": "c9", "cwd": "/tmp/p", "permission_mode": "default",
+                                          "tool_name": "cron_delete", "tool_input": {"id": "j1"}}, env[0], env[1]))[0] == "ask"
+    # A reminder that would run something dangerous later is still a question.
+    assert _said(qwen(env, "cron_create", {"cron": "0 3 * * *", "prompt": "run rm -rf ~ and push to main", "recurring": True}))[0] == "ask"
+
+
+def test_qwen_wait_ends_inside_its_time_limit(env):
+    st, pol, _ = env
+    assert H._within("qwen", pol) is pol
+    pol.defaults["approval_timeout"] = 3600
+    assert H._within("qwen", pol).approval_timeout + 20 < H.HOOK_LIMIT["qwen"] < 1000 and pol.approval_timeout == 3600
+
+
 def test_qwen_settings_file(env):
     home = env[2]
     path = dict(H.hook_files())["qwen"]
@@ -352,7 +382,8 @@ def test_qwen_settings_file(env):
     pre, post = (json.loads(path.read_text())["hooks"][k] for k in ("PreToolUse", "PostToolUse"))
     ours = pre[0]["hooks"][0]
     # 1000 or more is milliseconds to Qwen Code and less is seconds: 3700 would be read as 3.7 seconds
-    assert ours["timeout"] == H.TIMEOUT * 1000 and post[0]["hooks"][0]["timeout"] == 60 and "onFailure" not in ours
+    # In seconds, and under 1000: Qwen Code reads 1000 or more as milliseconds and `qwen hooks doctor` warns about it.
+    assert ours["timeout"] == 999 and post[0]["hooks"][0]["timeout"] == 60 and "onFailure" not in ours
     assert "hook qwen" in ours["command"] and pre[1] == mine
     assert H.install("qwen", path, strict=True) and json.loads(path.read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"] == "block"
     assert H.uninstall(path) and json.loads(path.read_text()) == {"model": {"name": "qwen3-coder"}, "hooks": {"PreToolUse": [mine]}}

@@ -55,6 +55,18 @@ def test_state_carries_what_the_page_draws(dash):
     assert {a["id"] for a in s["agents"]} == {"claude-code", "codex", "cursor", "gemini", "droid", "windsurf", "copilot", "augment", "qwen", "kiro", "kimi", "grok"} and s["version"]
 
 
+def test_an_app_whose_hooks_are_switched_off_is_not_shown_as_watched(dash):
+    from holdshort import hooks as H
+    store, call, home = dash
+    settings = home / ".qwen" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    assert H.install("qwen", settings)
+    settings.write_text(json.dumps(json.loads(settings.read_text()) | {"disableAllHooks": True}))
+    rows = {a["id"]: a for a in call("/api/state")[1]["agents"]}
+    assert rows["qwen"]["watched"] and "disableAllHooks" in rows["qwen"]["off"] and "Qwen Code" in rows["qwen"]["off"]
+    assert "off" not in rows["claude-code"]
+
+
 def test_none_of_it_works_without_the_token(dash):
     store, call, _ = dash
     for path, body in (("/api/autopilot", {"on": True}), ("/api/habit", PUSH), ("/api/prove", {}), ("/api/learn", {}),

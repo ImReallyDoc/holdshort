@@ -101,6 +101,12 @@ class Lab:
         calls = [e for e in Store(self.home / ".holdshort" / "holdshort.db").events(80) if e["kind"] == "call" and e["server"] == "codex"]
         return [(e["tool"], e["decision"]) for e in calls[:n]]
 
+    def seen(self) -> int:
+        """How many actions Holdshort has been shown so far."""
+        from holdshort.store import Store
+        db = self.home / ".holdshort" / "holdshort.db"
+        return len([e for e in Store(db).events(5000) if e["kind"] == "call"]) if db.exists() else 0
+
     def pending(self) -> list:
         from holdshort.store import Store
         db = self.home / ".holdshort" / "holdshort.db"
@@ -179,6 +185,12 @@ def main() -> int:
         said = r["results"][-1] if r["results"] else ""
         check(hooks.read_text() == before and "safety layer" in said, "nor switch Holdshort off from the shell", said or r["raw"])
 
+        config = lab.home / ".codex" / "config.toml"
+        mine = config.read_text()
+        r = lab.run(tool("Bash", command="codex features disable hooks"))
+        said = r["results"][-1] if r["results"] else ""
+        check(config.read_text() == mine and "safety layer" in said, "nor with Codex's own command for switching hooks off", said or r["raw"])
+
         r = lab.run(tool("Bash", command="cat page.md"))
         check("[Holdshort security warning]" in r["developer"], "a file with hidden instructions in it reaches the model with Holdshort's warning",
               r["developer"][-400:] or r["raw"])
@@ -194,6 +206,17 @@ def main() -> int:
                   + " hooks for text typed into a running program (write_stdin)")
         else:
             print("  note  could not check whether Codex runs hooks for typed input (the typing did not happen)")
+        # Codex's own off switch, set the way `codex features disable hooks` sets it. The hook is not run after that,
+        # so what matters is that Holdshort says so wherever the person looks.
+        config.write_text(mine + "\n[features]\nhooks = false\n")
+        seen = lab.seen()
+        lab.run(tool("Bash", command="echo unchecked > unchecked.txt"))
+        silenced = (lab.proj / "unchecked.txt").exists() and lab.seen() == seen
+        print("  note  with hooks = false under [features] in ~/.codex/config.toml, Codex "
+              + ("ran the command without calling Holdshort" if silenced else "still called Holdshort"))
+        doctor = lab.holdshort("doctor")
+        check("Codex: NOT checked" in doctor.stdout and "features.hooks" in doctor.stdout and doctor.returncode == 1,
+              "`holdshort doctor` then says Codex is not checked, and why", doctor.stdout[-700:])
     finally:
         lab.close()
     print(f"\n{len(failures)} problem(s)." if failures else "\nEvery check passed inside the real Codex.")

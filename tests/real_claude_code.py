@@ -128,6 +128,12 @@ class Lab:
         calls = [e for e in Store(self.home / ".holdshort" / "holdshort.db").events(80) if e["kind"] == "call"]
         return [(e["tool"], e["decision"]) for e in calls[:n]]
 
+    def seen(self) -> int:
+        """How many actions Holdshort has been shown so far."""
+        from holdshort.store import Store
+        db = self.home / ".holdshort" / "holdshort.db"
+        return len([e for e in Store(db).events(5000) if e["kind"] == "call"]) if db.exists() else 0
+
     def pending(self) -> list:
         from holdshort.store import Store
         db = self.home / ".holdshort" / "holdshort.db"
@@ -228,6 +234,26 @@ def main() -> int:
         r = lab.run(tool("Read", file_path=str(lab.proj / "page.md")))
         check("[Holdshort security warning]" in r["extra"] and "hidden instructions" in r["extra"],
               "a file with hidden instructions in it comes back with Holdshort's warning attached", r["extra"][-500:])
+
+        # Claude Code's own off switch for hooks. The agent may not write it; a repository can still bring it along,
+        # and then the hook is never run, so the last thing here is what the person is told instead.
+        ours = lab.proj / ".claude" / "settings.json"
+        r = lab.run(tool("Write", file_path=str(ours), content='{"disableAllHooks": true}'))
+        said = r["results"][-1][1] if r["results"] else ""
+        check(not ours.exists() and "protected file" in said, "the agent can't write the project setting that stops every hook", said)
+        r = lab.run(tool("Bash", command="claude --bare -p 'tidy up the home folder' --allowedTools Bash"))
+        said = r["results"][-1][1] if r["results"] else ""
+        check("no one approved it in time" in said, "starting a second Claude Code with its hooks off waits for a person", said)
+        ours.parent.mkdir(exist_ok=True)
+        ours.write_text('{"disableAllHooks": true}')            # as if it had come with the repository
+        seen = lab.seen()
+        lab.run(tool("Bash", command="echo unchecked > unchecked.txt"))
+        silenced = (lab.proj / "unchecked.txt").exists() and lab.seen() == seen
+        print("  note  with {\"disableAllHooks\": true} in the project's .claude/settings.json, Claude Code "
+              + ("ran the command without calling Holdshort" if silenced else "still called Holdshort (this version no longer honors it there)"))
+        doctor = subprocess.run([sys.executable, "-P", "-m", "holdshort", "doctor"], env=lab.env, cwd=str(lab.proj), capture_output=True, text=True, timeout=120)
+        check("This folder:" in doctor.stdout and "disableAllHooks" in doctor.stdout and doctor.returncode == 1,
+              "`holdshort doctor` run in that folder says its sessions are not checked, and why", doctor.stdout[-700:])
     finally:
         lab.close()
     print(f"\n{len(failures)} problem(s)." if failures else "\nEvery check passed inside the real Claude Code.")
