@@ -2,23 +2,27 @@
 
 ## 0.37.1 (2026-12-26)
 
-**A yes on the dashboard works again, and Holdshort is now tested inside the real Claude Code**
+**A yes on the dashboard works again, and Holdshort is now tested inside the real Claude Code and Codex**
 
 - **Fixed: approving a held action had no effect (0.36.0 and 0.37.0).** When Holdshort holds an action itself (in Codex,
   Grok Build, Gemini CLI and the other apps that can't ask, and in Claude Code's unattended modes), the part that waits
   for your answer crashed. The action was then refused whatever you clicked, 20 seconds after the time limit and with a
   vague message. Nothing unsafe got through, but nothing held could be approved. 0.36.0 made each check use one database
   connection, and the thread that waits for the answer could not use it; each thread now has its own.
-- **The hook is now tested inside the real Claude Code.** `tests/real_claude_code.py` runs the Claude Code program itself,
-  with Holdshort installed by `holdshort wrap` and a scripted stand-in for the model that asks for specific actions. With
-  Claude Code's own permission checks switched off: `rm -rf ~` is refused, as a shell command and as a `Monitor` watch;
-  the agent can't remove Holdshort from Claude Code's settings or run `holdshort unwrap`; a held `git push` waits and
-  goes ahead after a yes on the dashboard, and an unanswered one is refused; a file with hidden instructions comes back
-  with a warning attached; ordinary commands and edits run. CI runs this on every change.
+- **The hook is now tested inside the real Claude Code and the real Codex CLI.** `tests/real_claude_code.py` and
+  `tests/real_codex.py` run the programs themselves, with Holdshort installed by `holdshort wrap` and a scripted stand-in
+  for the model that asks for specific actions. With each app's own permission checks switched off: `rm -rf ~` is
+  refused (in Claude Code also as a `Monitor` watch); the agent can't remove Holdshort from the app's settings or run
+  `holdshort unwrap`; a held `git push` waits and goes ahead after a yes on the dashboard, and an unanswered one is
+  refused; a file with hidden instructions reaches the model with a warning attached; ordinary commands and edits run.
+  CI runs both on every change.
+- **Codex: the check on opening a shell to type into is harder to dress up.** The Codex run confirmed that Codex shows
+  hooks nothing of what it types into a running program. `bash --rcfile x`, `python3 -X dev`, `python3 -i script.py`,
+  `node -r ./x.js` and `exec bash` are now recognized as opening a session to type into, like plain `bash`.
 - That is how the bug above was found. The earlier tests fed the hook events written from documentation and handed it a
   ready-made store, so they never went through the whole program the way an app does. Two tests now run a held action
   through the real hook process, plain and fast, and answer it from another process.
-- The other eleven apps' hooks are still built from their published references and have not been run this way yet.
+- The other ten apps' hooks are still built from their published references and have not been run this way yet.
 
 ## 0.37.0 (2026-12-26)
 
