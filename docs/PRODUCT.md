@@ -128,7 +128,7 @@ Until 0.8, Belay only saw MCP calls. That was the biggest gap: the two open-sour
 
 What still separates them from Belay, in order of how much it matters:
 1. They have been used in real sessions. Belay's hooks have only been tested against the published formats.
-2. Agent coverage is now level: Holdshort hooks eleven as of 0.37.0 (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot in the CLI and VS Code, Factory Droid, Windsurf, Augment, Qwen Code, Kiro CLI, Kimi Code). Still missing: OpenCode (two plugin APIs in transition; a plugin that fails to load would mean no protection with no warning) and Cline (hooks moved into SDK plugins). Candidates that use Claude Code's hook format and would be cheap to add: Qoder, Snowflake Cortex Code, Mistral Vibe.
+2. Agent coverage is now level: Holdshort hooks twelve as of 0.37.0 (Claude Code, Codex, Grok Build's desktop app, which was Cursor until 2026-11-30, and its terminal app, Gemini CLI, GitHub Copilot in the CLI and VS Code, Factory Droid, Windsurf, Augment, Qwen Code, Kiro CLI, Kimi Code). Still missing: OpenCode (two plugin APIs in transition; a plugin that fails to load would mean no protection with no warning) and Cline (hooks moved into SDK plugins). Candidates that use Claude Code's hook format and would be cheap to add: Qoder, Snowflake Cortex Code, Mistral Vibe.
 3. Approvals in chat apps.
 
 ## Name shortlist (checked 2026-12-13)
