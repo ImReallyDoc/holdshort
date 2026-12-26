@@ -8,7 +8,7 @@ holdshort doctor      # shows which agents are covered
 holdshort unwrap      # removes it again
 ```
 
-> **Not yet run inside the real apps.** The hook is built from the formats each app publishes and is tested against those formats on every push. Nobody has yet used it in a live Claude Code, Codex or Cursor session. Try it on a project you can afford to be interrupted in, and run `holdshort unwrap` if it gets in the way.
+> **Run inside the real Claude Code; built from documentation for the others.** Since 0.37.1 every change is tested inside the Claude Code program itself: Holdshort is installed with `holdshort wrap`, a scripted stand-in for the model asks for specific actions, and the test checks what really happened (`tests/real_claude_code.py`). With Claude Code's own permission checks switched off, `rm -rf ~` is refused, as a shell command and as a `Monitor` watch; the agent can't take Holdshort out of Claude Code's settings; a held `git push` waits and goes ahead after a yes on the dashboard; a file with hidden instructions comes back with a warning. The other apps' hooks are built from the formats each app publishes and tested against those formats, not yet inside the apps. Nobody has yet used Holdshort for a real working week. Try it on a project you can afford to be interrupted in, and run `holdshort unwrap` if it gets in the way.
 
 ## Two ways to install for Claude Code
 
