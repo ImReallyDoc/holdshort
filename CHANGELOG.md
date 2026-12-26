@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.38.0 (2026-12-26)
+
+**Four real apps on every change, and the apps' own off switches for hooks**
+
+- **Found by running the real apps: one line in a project file switches hooks off, Holdshort's included.** Claude Code,
+  Codex, Gemini CLI and Qwen Code each have a setting that stops every hook, and each reads it from the project folder as
+  well as from your own settings (`disableAllHooks`, `[features] hooks = false`, `hooksConfig.enabled`). With that file in
+  place the app never calls Holdshort, and until now `holdshort doctor` and the dashboard still said "checked", because
+  they looked only for the hook entry. What we ran in each app, and under which conditions, is in
+  [docs/OFF_SWITCHES.md](docs/OFF_SWITCHES.md).
+- **Fixed: an agent could switch the checks off with the app's own command.** `qwen hooks disable --all`,
+  `qwen hooks remove` and `codex features disable hooks` each write that setting without naming the settings file, and
+  Holdshort let them through as ordinary commands. They are now refused.
+- **Fixed: starting a second agent with its hooks off was routine.** `claude --bare`, `qwen --bare`, `qwen --safe-mode`,
+  `codex exec --disable hooks` and `codex exec -c features.hooks=false` start a session that calls no hook (each seen in
+  the real app). They now wait for you, as `--dangerously-skip-permissions` already did. The same goes for Qwen Code,
+  Kimi Code, Grok Build, Auggie and Kiro started with a flag like `--yolo`: those five were not on the list. And
+  starting Gemini CLI or Qwen Code with its settings pointed somewhere else (`GEMINI_CLI_SYSTEM_SETTINGS_PATH`,
+  `GEMINI_CLI_HOME`, `QWEN_HOME`, `QWEN_CODE_SYSTEM_SETTINGS_PATH`) is refused.
+- **Holdshort no longer calls a silenced app "checked".** `holdshort doctor`, `holdshort wrap`, the dashboard and the
+  watchdog read each of the four apps' settings for its off switch, in your own settings and, for Claude Code, your
+  organization's (`allowManagedHooksOnly`, which is from its documentation and not something we ran). `holdshort doctor` also reads the settings of the folder you run it in.
+- **A hook that is running looks for what would silence it elsewhere.** On every action it looks in the folder it is
+  working in for a file that would switch hooks off in any of the four apps (a handful of file lookups). Once a minute
+  it reads the other apps' settings and the folders it has worked in lately. A finding goes on the dashboard, into a
+  desktop notification and, in Claude Code, into a notice in the session. It is said once per file, and again if the
+  file changes.
+- **Tested inside the real Gemini CLI and Qwen Code too.** `tests/real_gemini_cli.py` and `tests/real_qwen_code.py` run
+  the programs themselves, as the Claude Code and Codex tests do, and CI runs all four on every change. Both hooks had
+  been built from documentation; both worked as built, including for an MCP server's tools.
+- **Qwen Code: the hook's time limit is written in seconds.** Qwen reads a timeout of 1000 or more as milliseconds, and
+  its own `qwen hooks doctor` warned about Holdshort's. It is now 999 seconds, so under Qwen a question nobody answers
+  is refused after about 15 minutes at most. Run `holdshort wrap` again to pick it up; the old entry keeps working.
+- **Qwen Code: its own bookkeeping is no longer a question.** `cron_delete` (cancelling a reminder the agent set
+  itself) and `send_message` (a note to another agent session on the same computer) were held for you. The same names
+  on an MCP server still are.
+- Windows: a file named with its drive but no slash (`C:.claude\settings.json`) is read as the file in the current
+  folder that it is, so the protected-file check sees it.
+- Gemini CLI: the hook that reads results is no longer described as checking the action "before it runs".
+- `holdshort prove` now runs 333 attacks and 307 everyday actions (13 ways to switch the checks off, 8 everyday uses
+  of the same commands).
+- Not done: Holdshort cannot notice a session it was never told about in a folder it has never worked in. Run
+  `holdshort doctor` in a repository you have just cloned. Claude Code's documentation says hooks set in an
+  organization's managed settings are not affected by `disableAllHooks` in a project; we have not run that, and
+  Holdshort does not install itself there.
+
 ## 0.37.1 (2026-12-26)
 
 **A yes on the dashboard works again, and Holdshort is now tested inside the real Claude Code and Codex**

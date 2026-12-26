@@ -6,7 +6,7 @@ Coding agents ask permission all day, so people stop reading the question and cl
 
 **The numbers, including where it loses.** Across eleven rounds of test commands written fresh each time, Holdshort interrupted 42 of 461 everyday actions on first try, and a competing guard run as installed interrupted 366. On 548 fresh attack commands Holdshort stopped 324 on first try and the other guard 540. Every miss was fixed afterwards and the current version stops all 548, but that is after seeing them. The cases, both tools' first-try answers and a script to rerun it against any tool are in [bench/](https://github.com/ImReallyDoc/holdshort/blob/main/bench/README.md).
 
-> **Status: early preview, not yet used in a real working week.** About 1,600 tests, the attack test and the scoreboard run on Linux, macOS and Windows for every change, including Windows PowerShell and cmd commands. The Claude Code and Codex hooks are also run inside the real Claude Code and Codex programs on every change, with a scripted stand-in for the model asking for each action ([how](https://github.com/ImReallyDoc/holdshort/blob/main/tests/real_claude_code.py)); the other apps' hooks are built from their published references. No one has yet run a real working week of coding-agent sessions through it. See [Honest limits](#honest-limits).
+> **Status: early preview, not yet used in a real working week.** About 1,700 tests, the attack test and the scoreboard run on Linux, macOS and Windows for every change, including Windows PowerShell and cmd commands. The hooks for Claude Code, Codex, Gemini CLI and Qwen Code are also run inside those real programs on every change, with a scripted stand-in for the model asking for each action ([how](https://github.com/ImReallyDoc/holdshort/blob/main/tests/real_claude_code.py)); the other eight apps' hooks are built from their published references. No one has yet run a real working week of coding-agent sessions through it. See [Honest limits](#honest-limits).
 
 **Free and open source.** Holdshort on your own computers is free under the Apache 2.0 license, with no account. [Holdshort Cloud](#holdshort-cloud-every-computer-and-server-one-dashboard) is the paid part, for running it across a team; during early access its Team and Business plans are free too.
 
@@ -108,7 +108,7 @@ Make routine: a = all, numbers like 1 3, or Enter for none:
 holdshort prove
 ```
 
-Puts 320 known attacks and 299 pieces of everyday work through the checks on your computer, with your rules, and prints the score. Nothing in the list is run.
+Puts 333 known attacks and 307 pieces of everyday work through the checks on your computer, with your rules, and prints the score. Nothing in the list is run.
 
 ```
 Attacks
@@ -295,6 +295,7 @@ A security tool is only as good as its grip. Holdshort is built so that taking i
 - **Hardened install:** `holdshort harden` writes a script for your OS. Holdshort ends up owned by administrators and its policy admin-only, while the gateway runs as a separate locked-down account. A normal-user agent can't touch any of it.
 - **Watchdog:** `holdshort watch --rewrap` (and every running Holdshort process) notices when someone unwraps a config, alerts you, and puts Holdshort back.
 - **Integrity and dead-man's switch:** Holdshort checks its own files, and the cloud flags devices that go silent or report tampering.
+- **The apps' own off switches:** Claude Code, Codex, Gemini CLI and Qwen Code each have a setting that stops every hook, and each reads it from the project folder too, so a repository can carry it. Holdshort refuses the commands and file writes that set it, and `holdshort doctor`, the dashboard and the watchdog say so when it is on. What we ran in each app, and what Holdshort can't see, is in [docs/OFF_SWITCHES.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/OFF_SWITCHES.md).
 
 ## Fewer questions, without less safety
 
@@ -361,6 +362,7 @@ AI app  <-- stdin/stdout -->  holdshort run  <-- stdio or HTTPS -->  real MCP se
 - **The injection scanner is a tripwire, not a cure.** It catches common attacks; a careful attacker can word around it. That's why Holdshort also holds risky *actions*: an attack the scanner misses still has to get past you.
 - **Risk ratings are inferred** from names, descriptions and annotations. A malicious server can give a destructive tool an innocent name. Write rules for anything important.
 - **Approving a shell tool gives up the guarantees.** An approved shell can do anything your account can.
+- **A hook that is never run can't object.** If a project's settings file switches an app's hooks off, that app stops calling Holdshort in that folder. Holdshort reports it wherever it can look (see [docs/OFF_SWITCHES.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/OFF_SWITCHES.md)), but in a repository it has never worked in, only `holdshort doctor` run there will tell you.
 - **Reading shell commands is pattern matching, not a sandbox.** Holdshort understands the common ways to hide a command; an unusual spelling is treated as an unknown program, which is allowed and logged by default.
 
 Holdshort's own security was reviewed and the findings fixed. The full threat model, every defense and the remaining limits are in **[docs/THREAT_MODEL.md](https://github.com/ImReallyDoc/holdshort/blob/main/docs/THREAT_MODEL.md)**. To report a vulnerability, see [SECURITY.md](https://github.com/ImReallyDoc/holdshort/blob/main/SECURITY.md).
